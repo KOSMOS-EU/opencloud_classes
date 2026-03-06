@@ -77,6 +77,23 @@ make run
 
 **Important:** `CLASSES_MACHINE_AUTH_KEY` must match `OC_MACHINE_AUTH_API_KEY` from your OpenCloud deployment. This key is used to exchange browser OIDC tokens for Reva JWT tokens when accessing files on behalf of the logged-in user.
 
+### OpenCloud Configuration
+
+The following settings must be configured in your OpenCloud deployment (`opencloud.yml`):
+
+```yaml
+environment:
+  # Allow public shares without password (required for classes service)
+  OC_SHARING_PUBLIC_SHARE_MUST_HAVE_PASSWORD: "false"
+```
+
+Without this setting, OpenCloud enforces password protection on all public links and the classes service cannot create password-free share links for students.
+
+After changing the configuration, recreate the container:
+```bash
+docker compose up -d opencloud
+```
+
 ## Usage
 
 ### Creating a Class Distribution
