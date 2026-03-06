@@ -1,29 +1,29 @@
 <template>
   <div class="login-container">
     <div class="login-box">
-      <h1>Classes Portal</h1>
-      <p class="subtitle">Sign in to view your assignments</p>
+      <h1>Schülerportal</h1>
+      <p class="subtitle">Melde dich an, um deine Aufgaben zu sehen</p>
 
       <form @submit.prevent="handleLogin">
         <div class="form-group">
-          <label for="studentId">Student ID</label>
+          <label for="studentId">Kennung</label>
           <input
             id="studentId"
             v-model="studentId"
             type="text"
-            placeholder="Enter your student ID"
+            placeholder="z.B. max.mustermann"
             required
             :disabled="loading"
           />
         </div>
 
         <div class="form-group">
-          <label for="password">Password</label>
+          <label for="password">Passwort</label>
           <input
             id="password"
             v-model="password"
             type="password"
-            placeholder="Enter your password"
+            placeholder="Dein Passwort"
             required
             :disabled="loading"
           />
@@ -32,8 +32,8 @@
         <p v-if="error" class="error">{{ error }}</p>
 
         <button type="submit" :disabled="loading">
-          <span v-if="loading">Signing in...</span>
-          <span v-else>Sign In</span>
+          <span v-if="loading">Anmeldung...</span>
+          <span v-else>Anmelden</span>
         </button>
       </form>
     </div>
@@ -61,7 +61,7 @@ async function handleLogin() {
     await auth.login(studentId.value, password.value)
     router.push('/portal/dashboard')
   } catch (err: any) {
-    error.value = err.response?.data?.error || 'Login failed. Please try again.'
+    error.value = err.response?.data?.error || 'Anmeldung fehlgeschlagen. Bitte versuche es erneut.'
   } finally {
     loading.value = false
   }

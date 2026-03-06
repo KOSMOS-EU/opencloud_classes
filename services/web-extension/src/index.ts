@@ -7,9 +7,10 @@ import {
   FileActionOptions,
   useLoadingService,
   useMessages,
-  useModals
+  useModals,
+  useAuthStore
 } from '@opencloud-eu/web-pkg'
-import { computed, unref } from 'vue'
+import { computed, unref, ref, reactive } from 'vue'
 import ShareWithClassModal from './components/ShareWithClassModal.vue'
 
 const applicationId = 'classes'
@@ -27,6 +28,7 @@ export default defineWebApplication({
     const loadingService = useLoadingService()
     const { showMessage, showErrorMessage } = useMessages()
     const { dispatchModal } = useModals()
+    const authStore = useAuthStore()
 
     const classesApiUrl = applicationConfig?.classesApiUrl || 'https://classes.brandis.eu/api/v1/classes'
 
@@ -35,7 +37,10 @@ export default defineWebApplication({
       try {
         response = await fetch(`${classesApiUrl}/preview`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${authStore.accessToken}`
+          },
           body: JSON.stringify({ storage_id: storageId, resource_path: resourcePath })
         })
       } catch (e: any) {
@@ -59,7 +64,10 @@ export default defineWebApplication({
       try {
         response = await fetch(`${classesApiUrl}/share`, {
           method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${authStore.accessToken}`
+          },
           body: JSON.stringify({ storage_id: storageId, resource_path: resourcePath, title, expiration_hours: expirationHours })
         })
       } catch (e: any) {
@@ -85,30 +93,37 @@ export default defineWebApplication({
 
       try {
         const preview = await fetchPreview(storageId, resourcePath)
+
+        // Shared state that the modal component will update
+        const formState = reactive({
+          taskName: preview.suggested_task_name,
+          expirationHours: 72
+        })
+
         dispatchModal({
-          title: 'Share with Class',
+          title: 'Verteile an Klasse',
           customComponent: ShareWithClassModal,
           customComponentAttrs: () => ({
             preview,
-            storageId,
-            resourcePath,
-            onConfirm: async (title: string, expirationHours: number) => {
-              try {
-                const result = await createShares(storageId, resourcePath, title, expirationHours)
-                showMessage({
-                  title: 'Shares created',
-                  desc: `${result.student_count} students can now access their folders`
-                })
-              } catch (error: any) {
-                showErrorMessage({
-                  title: 'Fehler beim Erstellen',
-                  desc: error.message || String(error),
-                  errors: [error]
-                })
-              }
-            }
+            formState
           }),
-          hideConfirmButton: true
+          confirmText: 'Verteilen',
+          onConfirm: async () => {
+            try {
+              const result = await createShares(storageId, resourcePath, formState.taskName, formState.expirationHours)
+              showMessage({
+                title: 'Erfolgreich verteilt',
+                desc: `${result.student_count} Schüler können jetzt auf ihre Ordner zugreifen`
+              })
+            } catch (error: any) {
+              showErrorMessage({
+                title: 'Fehler beim Verteilen',
+                desc: error.message || String(error),
+                errors: [error]
+              })
+              throw error // Re-throw to keep modal open
+            }
+          }
         })
       } catch (error: any) {
         showErrorMessage({

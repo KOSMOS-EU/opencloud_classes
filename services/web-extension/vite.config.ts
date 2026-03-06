@@ -5,8 +5,9 @@ export default defineConfig({
   build: {
     rollupOptions: {
       output: {
-        entryFileNames: 'js/classes-[hash].js',
-        chunkFileNames: 'js/chunks/[name]-[hash].js',
+        // Match other OpenCloud extensions: no js/ prefix, no hash
+        entryFileNames: 'classes.js',
+        chunkFileNames: 'chunks/[name]-[hash].js',
         assetFileNames: 'assets/[name]-[hash].[ext]'
       }
     }

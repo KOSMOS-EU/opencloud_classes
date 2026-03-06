@@ -1,26 +1,26 @@
 <template>
   <div class="dashboard">
     <header>
-      <h1>My Assignments</h1>
+      <h1>Meine Aufgaben</h1>
       <div class="user-info">
         <span>{{ auth.studentId }}</span>
-        <button @click="handleLogout" class="logout-btn">Logout</button>
+        <button @click="handleLogout" class="logout-btn">Abmelden</button>
       </div>
     </header>
 
     <main>
       <div v-if="loading" class="loading">
-        <p>Loading assignments...</p>
+        <p>Aufgaben werden geladen...</p>
       </div>
 
       <div v-else-if="error" class="error-state">
         <p>{{ error }}</p>
-        <button @click="loadAssignments">Try Again</button>
+        <button @click="loadAssignments">Erneut versuchen</button>
       </div>
 
       <div v-else-if="assignments.length === 0" class="empty-state">
-        <p>No assignments available.</p>
-        <p class="hint">Check back later for new assignments from your instructors.</p>
+        <p>Keine Aufgaben verfügbar.</p>
+        <p class="hint">Schau später nochmal vorbei.</p>
       </div>
 
       <div v-else class="assignment-grid">
@@ -65,7 +65,7 @@ async function loadAssignments() {
     const response = await api.get('/portal/api/assignments')
     assignments.value = response.data || []
   } catch (err: any) {
-    error.value = err.response?.data?.error || 'Failed to load assignments'
+    error.value = err.response?.data?.error || 'Aufgaben konnten nicht geladen werden'
   } finally {
     loading.value = false
   }

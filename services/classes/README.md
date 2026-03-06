@@ -66,12 +66,16 @@ make run
 | `CLASSES_HTTP_ADDR` | HTTP server address | `127.0.0.1:9181` |
 | `CLASSES_DEBUG_ADDR` | Debug server address | `127.0.0.1:9180` |
 | `CLASSES_GATEWAY_ADDR` | OpenCloud gateway address | `127.0.0.1:9142` |
+| `CLASSES_MACHINE_AUTH_KEY` | Machine auth API key for Reva token exchange | (required) |
 | `CLASSES_DB_DSN` | SQLite database path | `./classes.db` |
 | `CLASSES_PUBLIC_URL` | Public URL for share links | `https://localhost:9200` |
 | `CLASSES_PORTAL_JWT_SECRET` | JWT secret for portal auth | (required) |
 | `CLASSES_PORTAL_ASSET_PATH` | Path to portal assets | `./portal/dist` |
 | `CLASSES_DEFAULT_SHARE_EXPIRATION` | Share expiration in hours | `24` |
 | `CLASSES_PASSWORD_LENGTH` | Generated password length | `12` |
+| `CLASSES_CORS_ORIGINS` | Allowed CORS origins (comma-separated) | `*` |
+
+**Important:** `CLASSES_MACHINE_AUTH_KEY` must match `OC_MACHINE_AUTH_API_KEY` from your OpenCloud deployment. This key is used to exchange browser OIDC tokens for Reva JWT tokens when accessing files on behalf of the logged-in user.
 
 ## Usage
 

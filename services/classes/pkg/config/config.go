@@ -14,6 +14,9 @@ type Config struct {
 	// Gateway configuration for connecting to OpenCloud storage
 	Gateway Gateway `yaml:"gateway"`
 
+	// ServiceAccount for gateway authentication
+	ServiceAccount ServiceAccount `yaml:"service_account"`
+
 	// Database configuration
 	Database Database `yaml:"database"`
 
@@ -66,8 +69,15 @@ type HTTP struct {
 
 // Gateway defines the gateway client configuration.
 type Gateway struct {
-	Addr     string `yaml:"addr" env:"CLASSES_GATEWAY_ADDR" desc:"GRPC address of the OpenCloud gateway service."`
-	Insecure bool   `yaml:"insecure" env:"CLASSES_GATEWAY_INSECURE" desc:"Skip TLS verification for gateway connection."`
+	Addr           string `yaml:"addr" env:"CLASSES_GATEWAY_ADDR" desc:"GRPC address of the OpenCloud gateway service."`
+	Insecure       bool   `yaml:"insecure" env:"CLASSES_GATEWAY_INSECURE" desc:"Skip TLS verification for gateway connection."`
+	MachineAuthKey string `yaml:"machine_auth_key" env:"CLASSES_MACHINE_AUTH_KEY;OC_MACHINE_AUTH_API_KEY" desc:"Machine auth API key for OIDC to Reva token exchange."`
+}
+
+// ServiceAccount defines the service account credentials for gateway authentication.
+type ServiceAccount struct {
+	ID     string `yaml:"id" env:"CLASSES_SERVICE_ACCOUNT_ID" desc:"Service account ID for gateway authentication."`
+	Secret string `yaml:"secret" env:"CLASSES_SERVICE_ACCOUNT_SECRET" desc:"Service account secret for gateway authentication."`
 }
 
 // Database defines the database configuration.

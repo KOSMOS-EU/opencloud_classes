@@ -32,6 +32,9 @@ func ParseConfig(cfg *config.Config) error {
 	if v := os.Getenv("CLASSES_GATEWAY_INSECURE"); v == "true" {
 		cfg.Gateway.Insecure = true
 	}
+	if v := os.Getenv("CLASSES_MACHINE_AUTH_KEY"); v != "" {
+		cfg.Gateway.MachineAuthKey = v
+	}
 	if v := os.Getenv("CLASSES_DB_DSN"); v != "" {
 		cfg.Database.DSN = v
 	}
@@ -49,6 +52,15 @@ func ParseConfig(cfg *config.Config) error {
 	}
 	if v := os.Getenv("CLASSES_ALLOWED_ORIGINS"); v != "" {
 		cfg.API.AllowedOrigins = v
+	}
+	if v := os.Getenv("CLASSES_CORS_ORIGINS"); v != "" {
+		cfg.API.CORSOrigins = v
+	}
+	if v := os.Getenv("CLASSES_SERVICE_ACCOUNT_ID"); v != "" {
+		cfg.ServiceAccount.ID = v
+	}
+	if v := os.Getenv("CLASSES_SERVICE_ACCOUNT_SECRET"); v != "" {
+		cfg.ServiceAccount.Secret = v
 	}
 
 	defaults.Sanitize(cfg)

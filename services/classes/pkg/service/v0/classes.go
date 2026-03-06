@@ -53,6 +53,7 @@ type ShareWithClassResponse struct {
 type StudentShareInfo struct {
 	StudentID  string `json:"student_id"`
 	ShareLink  string `json:"share_link"`
+	WebDAVLink string `json:"webdav_link"`
 	Password   string `json:"password,omitempty"`
 	FolderPath string `json:"folder_path"`
 	ExpiresAt  int64  `json:"expires_at"`
@@ -199,11 +200,17 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 		title = filepath.Base(resourcePath)
 	}
 
+	// Get instructor from context
+	instructor := reva.GetUsername(ctx)
+	if instructor == "" {
+		instructor = "unknown"
+	}
+
 	// Create distribution record
 	dist := &db.ClassDistribution{
 		ID:               classID,
 		SourceResourceID: req.ResourceID,
-		InstructorID:     "instructor", // TODO: Extract from auth
+		InstructorID:     instructor,
 		Title:            title,
 		CreatedAt:        time.Now(),
 	}
@@ -214,6 +221,15 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// Create "class" subfolder for student folders
+	classRef := reva.StorageRef{
+		StorageID: req.StorageID,
+		Path:      filepath.Join(resourcePath, "class"),
+	}
+	if err := s.storage.CreateDir(ctx, classRef); err != nil {
+		s.logger.Warn().Err(err).Str("path", classRef.Path).Msg("failed to create class folder (may already exist)")
+	}
+
 	// Process each student
 	var shares []*StudentShareInfo
 	var sharesFileContent strings.Builder
@@ -222,7 +238,7 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 	sharesFileContent.WriteString(fmt.Sprintf("# Gültig bis: %s\n\n", expiresAt.Format("2006-01-02 15:04:05")))
 
 	for _, studentID := range students {
-		share, err := s.createStudentShare(ctx, ref, studentID, classID, expiresAt)
+		share, err := s.createStudentShare(ctx, ref, classRef, studentID, classID, expiresAt)
 		if err != nil {
 			s.logger.Error().Err(err).Str("student", studentID).Msg("failed to create share for student")
 			continue
@@ -230,8 +246,8 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 
 		shares = append(shares, share)
 
-		// Add to SHARES.md content
-		sharesFileContent.WriteString(fmt.Sprintf("%s: %s\n", studentID, share.ShareLink))
+		// Add to SHARES.md content (include password and WebDAV link)
+		sharesFileContent.WriteString(fmt.Sprintf("%s:\n  Web: %s\n  WebDAV: %s\n  Passwort: %s\n\n", studentID, share.ShareLink, share.WebDAVLink, share.Password))
 	}
 
 	// Write SHARES.md using storage
@@ -253,28 +269,32 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 // createStudentShare creates a share for a single student.
 func (s *classesService) createStudentShare(
 	ctx context.Context,
-	baseRef reva.StorageRef,
+	sourceRef reva.StorageRef,
+	classRef reva.StorageRef,
 	studentID string,
 	classID string,
 	expiresAt time.Time,
 ) (*StudentShareInfo, error) {
-	// Create student subfolder reference
+	// Create student subfolder inside "class" folder
 	studentFolderRef := reva.StorageRef{
-		StorageID: baseRef.StorageID,
-		Path:      filepath.Join(baseRef.Path, studentID),
+		StorageID: classRef.StorageID,
+		Path:      filepath.Join(classRef.Path, studentID),
 	}
 
 	if err := s.storage.CreateDir(ctx, studentFolderRef); err != nil {
 		return nil, fmt.Errorf("failed to create student folder: %w", err)
 	}
 
-	// Copy contents (excluding CLASS.md and SHARES.md)
-	if err := reva.CopyFolderContents(ctx, s.storage, baseRef, studentFolderRef); err != nil {
+	// Copy contents from source folder (excluding CLASS.md and SHARES.md)
+	if err := reva.CopyFolderContents(ctx, s.storage, sourceRef, studentFolderRef); err != nil {
 		return nil, fmt.Errorf("failed to copy contents: %w", err)
 	}
 
+	// Generate password for the share (required by OpenCloud policy)
+	password := generatePassword(12)
+
 	// Create public share via storage (Reva or local mock)
-	shareInfo, err := s.storage.CreatePublicShare(ctx, studentFolderRef, expiresAt, "")
+	shareInfo, err := s.storage.CreatePublicShare(ctx, studentFolderRef, expiresAt, password)
 	if err != nil {
 		return nil, fmt.Errorf("failed to create share: %w", err)
 	}
@@ -293,7 +313,7 @@ func (s *classesService) createStudentShare(
 		StudentID:           studentID,
 		ShareToken:          shareInfo.Token,
 		ShareLink:           shareInfo.URL,
-		Password:            "", // No password needed, share link is secret
+		Password:            password,
 		FolderPath:          studentFolderRef.Path,
 		ExpiresAt:           expiresAt,
 		CreatedAt:           time.Now(),
@@ -306,6 +326,8 @@ func (s *classesService) createStudentShare(
 	return &StudentShareInfo{
 		StudentID:  studentID,
 		ShareLink:  shareInfo.URL,
+		WebDAVLink: shareInfo.WebDAVURL,
+		Password:   password,
 		FolderPath: studentFolderRef.Path,
 		ExpiresAt:  expiresAt.Unix(),
 	}, nil
@@ -344,14 +366,40 @@ func (s *classesService) RevokeClassShares(w http.ResponseWriter, r *http.Reques
 	render.JSON(w, r, map[string]string{"status": "revoked"})
 }
 
-// generatePassword generates a random password.
+// generatePassword generates a random password that meets OpenCloud policy.
+// Policy requires: lowercase, uppercase, digit, special character.
+// Avoids @:?/ which break URI parsing for davs:// URLs.
 func generatePassword(length int) string {
-	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	const lower = "abcdefghijklmnopqrstuvwxyz"
+	const upper = "ABCDEFGHIJKLMNOPQRSTUVWXYZ"
+	const digits = "0123456789"
+	const special = "!#&*+-.=_~"  // URI-safe special chars (no @:?/% and $)
+	const all = lower + upper + digits + special
+
+	if length < 4 {
+		length = 12
+	}
+
 	bytes := make([]byte, length)
 	rand.Read(bytes)
-	for i := range bytes {
-		bytes[i] = charset[bytes[i]%byte(len(charset))]
+
+	// Ensure at least one of each required type
+	bytes[0] = lower[bytes[0]%byte(len(lower))]
+	bytes[1] = upper[bytes[1]%byte(len(upper))]
+	bytes[2] = digits[bytes[2]%byte(len(digits))]
+	bytes[3] = special[bytes[3]%byte(len(special))]
+
+	// Fill rest with random from all characters
+	for i := 4; i < length; i++ {
+		bytes[i] = all[bytes[i]%byte(len(all))]
 	}
+
+	// Shuffle to avoid predictable pattern
+	for i := length - 1; i > 0; i-- {
+		j := int(bytes[i]) % (i + 1)
+		bytes[i], bytes[j] = bytes[j], bytes[i]
+	}
+
 	return string(bytes)
 }
 

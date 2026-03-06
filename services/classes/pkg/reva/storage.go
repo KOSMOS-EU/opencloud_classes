@@ -52,6 +52,8 @@ type Storage interface {
 	Delete(ctx context.Context, ref StorageRef) error
 	// CreatePublicShare creates a public share link
 	CreatePublicShare(ctx context.Context, ref StorageRef, expiresAt time.Time, password string) (*ShareInfo, error)
+	// ExchangeOIDCToken exchanges an OIDC token for a Reva token, returns (token, username, error)
+	ExchangeOIDCToken(ctx context.Context, oidcToken string) (string, string, error)
 	// Close closes any connections
 	Close() error
 }
@@ -151,6 +153,11 @@ func (s *LocalStorage) CreatePublicShare(ctx context.Context, ref StorageRef, ex
 	return share, nil
 }
 
+func (s *LocalStorage) ExchangeOIDCToken(ctx context.Context, oidcToken string) (string, string, error) {
+	// Local storage doesn't need token exchange, return original token
+	return oidcToken, "local-user", nil
+}
+
 func (s *LocalStorage) Close() error {
 	return nil
 }
@@ -199,6 +206,10 @@ func (s *RevaStorage) Delete(ctx context.Context, ref StorageRef) error {
 
 func (s *RevaStorage) CreatePublicShare(ctx context.Context, ref StorageRef, expiresAt time.Time, password string) (*ShareInfo, error) {
 	return s.client.CreatePublicShare(ctx, ref.StorageID, ref.Path, expiresAt, password)
+}
+
+func (s *RevaStorage) ExchangeOIDCToken(ctx context.Context, oidcToken string) (string, string, error) {
+	return s.client.ExchangeOIDCToken(ctx, oidcToken)
 }
 
 func (s *RevaStorage) Close() error {

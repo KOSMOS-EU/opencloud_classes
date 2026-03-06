@@ -1,23 +1,23 @@
 <template>
   <div class="assignment-card">
     <div class="card-header">
-      <h3>{{ assignment.title || 'Assignment' }}</h3>
-      <span v-if="isExpiringSoon" class="expiring-badge">Expiring Soon</span>
+      <h3>{{ assignment.title || 'Aufgabe' }}</h3>
+      <span v-if="isExpiringSoon" class="expiring-badge">Läuft bald ab</span>
     </div>
 
     <div class="card-body">
       <div class="info-row" v-if="assignment.instructor_name">
-        <span class="label">Instructor:</span>
+        <span class="label">Lehrer:</span>
         <span class="value">{{ assignment.instructor_name }}</span>
       </div>
 
       <div class="info-row">
-        <span class="label">Created:</span>
+        <span class="label">Erstellt:</span>
         <span class="value">{{ formatDate(assignment.created_at) }}</span>
       </div>
 
       <div class="info-row">
-        <span class="label">Expires:</span>
+        <span class="label">Gültig bis:</span>
         <span class="value" :class="{ 'text-warning': isExpiringSoon }">
           {{ formatDate(assignment.expires_at) }}
         </span>
@@ -26,7 +26,7 @@
 
     <div class="card-footer">
       <a :href="assignment.share_link" target="_blank" class="open-btn">
-        Open Assignment
+        Aufgabe öffnen
       </a>
     </div>
   </div>
@@ -57,11 +57,11 @@ const isExpiringSoon = computed(() => {
 
 function formatDate(dateStr: string): string {
   const date = new Date(dateStr)
-  return date.toLocaleString('en-US', {
-    month: 'short',
-    day: 'numeric',
+  return date.toLocaleString('de-DE', {
+    day: '2-digit',
+    month: '2-digit',
     year: 'numeric',
-    hour: 'numeric',
+    hour: '2-digit',
     minute: '2-digit',
   })
 }

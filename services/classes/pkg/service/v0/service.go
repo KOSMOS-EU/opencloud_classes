@@ -66,6 +66,7 @@ func NewService(opts ...Option) (Service, error) {
 				MaxAge:           300,
 			}))
 			r.Use(svc.apiAllowlistMiddleware)
+			r.Use(svc.userTokenMiddleware) // Extract user token from Authorization header
 			r.Post("/preview", svc.Preview)
 			r.Post("/share", svc.ShareWithClass)
 			r.Get("/{classId}/shares", svc.GetClassShares)
@@ -228,6 +229,37 @@ func (s *classesService) getCORSOrigins() []string {
 		origins[i] = strings.TrimSpace(o)
 	}
 	return origins
+}
+
+// userTokenMiddleware extracts the user token from Authorization header,
+// exchanges it for a Reva token, and adds both tokens to the request context.
+// - OIDC token: used for WebDAV requests through proxy
+// - Reva token: used for gRPC requests to gateway
+func (s *classesService) userTokenMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		auth := r.Header.Get("Authorization")
+		if strings.HasPrefix(auth, "Bearer ") {
+			oidcToken := strings.TrimPrefix(auth, "Bearer ")
+
+			// Exchange OIDC token for Reva token
+			revaToken, username, err := s.storage.ExchangeOIDCToken(r.Context(), oidcToken)
+			if err != nil {
+				s.logger.Error().Err(err).Msg("failed to exchange OIDC token for Reva token")
+				render.Status(r, http.StatusUnauthorized)
+				render.JSON(w, r, map[string]string{"error": "token exchange failed: " + err.Error()})
+				return
+			}
+
+			s.logger.Info().Int("oidc_len", len(oidcToken)).Int("reva_len", len(revaToken)).Str("username", username).Msg("exchanged OIDC token for Reva token")
+
+			// Store tokens and username in context
+			ctx := reva.ContextWithUserToken(r.Context(), revaToken)
+			ctx = reva.ContextWithOIDCToken(ctx, oidcToken)
+			ctx = reva.ContextWithUsername(ctx, username)
+			r = r.WithContext(ctx)
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // getClientIP extracts the client IP from the request.

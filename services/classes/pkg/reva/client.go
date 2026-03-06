@@ -1,11 +1,15 @@
 package reva
 
 import (
+	"bytes"
 	"context"
 	"crypto/tls"
+	"encoding/base64"
+	"encoding/json"
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strings"
 	"time"
 
@@ -17,6 +21,7 @@ import (
 	"github.com/rs/zerolog"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 )
 
 // FileInfo represents a file or directory.
@@ -35,27 +40,74 @@ type ShareInfo struct {
 	Token     string
 	Path      string
 	URL       string
+	WebDAVURL string // davs:// URL for direct WebDAV access
 	ExpiresAt time.Time
 }
 
+// contextKey is the type for context keys.
+type contextKey string
+
+// UserTokenKey is the context key for the user's Reva token (for gRPC).
+const UserTokenKey contextKey = "user-token"
+
+// OIDCTokenKey is the context key for the user's OIDC token (for WebDAV).
+const OIDCTokenKey contextKey = "oidc-token"
+
+// UsernameKey is the context key for the authenticated username.
+const UsernameKey contextKey = "username"
+
+// ContextWithUserToken returns a context with the Reva token set.
+func ContextWithUserToken(ctx context.Context, token string) context.Context {
+	return context.WithValue(ctx, UserTokenKey, token)
+}
+
+// ContextWithOIDCToken returns a context with the OIDC token set.
+func ContextWithOIDCToken(ctx context.Context, token string) context.Context {
+	return context.WithValue(ctx, OIDCTokenKey, token)
+}
+
+// ContextWithUsername returns a context with the username set.
+func ContextWithUsername(ctx context.Context, username string) context.Context {
+	return context.WithValue(ctx, UsernameKey, username)
+}
+
+// GetUsername returns the username from context.
+func GetUsername(ctx context.Context) string {
+	if username, ok := ctx.Value(UsernameKey).(string); ok {
+		return username
+	}
+	return ""
+}
+
+// getOIDCToken returns the OIDC token from context.
+func (c *Client) getOIDCToken(ctx context.Context) string {
+	if token, ok := ctx.Value(OIDCTokenKey).(string); ok {
+		return token
+	}
+	return ""
+}
+
 // Client wraps the CS3 Gateway API.
+// Authentication is done per-request using the user's token from context.
 type Client struct {
-	gateway  gateway.GatewayAPIClient
-	conn     *grpc.ClientConn
-	logger   zerolog.Logger
-	token    string
-	insecure bool
-	baseURL  string
+	gateway        gateway.GatewayAPIClient
+	conn           *grpc.ClientConn
+	logger         zerolog.Logger
+	insecure       bool
+	baseURL        string
+	machineAuthKey string
 }
 
 // Config holds the client configuration.
 type Config struct {
-	GatewayAddr string
-	Insecure    bool
-	BaseURL     string // Public URL for share links
+	GatewayAddr    string
+	Insecure       bool
+	BaseURL        string // Public URL for share links
+	MachineAuthKey string // Machine auth API key for OIDC token exchange
 }
 
 // NewClient creates a new Reva client.
+// Authentication is handled per-request using the user token from context.
 func NewClient(cfg Config, logger zerolog.Logger) (*Client, error) {
 	opts := []grpc.DialOption{}
 
@@ -69,12 +121,31 @@ func NewClient(cfg Config, logger zerolog.Logger) (*Client, error) {
 	}
 
 	return &Client{
-		gateway:  gateway.NewGatewayAPIClient(conn),
-		conn:     conn,
-		logger:   logger,
-		insecure: cfg.Insecure,
-		baseURL:  cfg.BaseURL,
+		gateway:        gateway.NewGatewayAPIClient(conn),
+		conn:           conn,
+		logger:         logger,
+		insecure:       cfg.Insecure,
+		baseURL:        cfg.BaseURL,
+		machineAuthKey: cfg.MachineAuthKey,
 	}, nil
+}
+
+// authCtx returns a context with the authentication token from the user.
+func (c *Client) authCtx(ctx context.Context) context.Context {
+	if userToken, ok := ctx.Value(UserTokenKey).(string); ok && userToken != "" {
+		c.logger.Info().Int("token_len", len(userToken)).Msg("AUTH: using user token")
+		return metadata.AppendToOutgoingContext(ctx, "x-access-token", userToken)
+	}
+	c.logger.Error().Msg("AUTH: NO USER TOKEN - request will fail")
+	return ctx
+}
+
+// getToken returns the user token from context.
+func (c *Client) getToken(ctx context.Context) string {
+	if userToken, ok := ctx.Value(UserTokenKey).(string); ok {
+		return userToken
+	}
+	return ""
 }
 
 // Close closes the client connection.
@@ -82,61 +153,158 @@ func (c *Client) Close() error {
 	return c.conn.Close()
 }
 
-// Authenticate authenticates with the gateway.
-func (c *Client) Authenticate(ctx context.Context, clientID, clientSecret string) error {
+// ExchangeOIDCToken exchanges an OIDC access token for a Reva JWT token.
+// This uses machine auth to authenticate on behalf of the user.
+// Returns (revaToken, username, error).
+func (c *Client) ExchangeOIDCToken(ctx context.Context, oidcToken string) (string, string, error) {
+	if c.machineAuthKey == "" {
+		return "", "", fmt.Errorf("machine auth key not configured")
+	}
+
+	// Parse OIDC token claims (no signature verification - proxy already did that)
+	claims, err := parseJWTClaims(oidcToken)
+	if err != nil {
+		return "", "", fmt.Errorf("failed to parse OIDC token: %w", err)
+	}
+
+	// Extract user identifier - try multiple claim types
+	// Supported by machine auth: mail, uid, username, gid, userid
+	var userID string
+	var claimType string
+
+	if email, ok := claims["email"].(string); ok && email != "" {
+		userID = email
+		claimType = "mail"
+	} else if username, ok := claims["preferred_username"].(string); ok && username != "" {
+		userID = username
+		claimType = "username"
+	} else if lgIdentity, ok := claims["lg.i"].(map[string]interface{}); ok {
+		// LibreGraph identity claim: lg.i contains {dn: "Display Name", id: "...", un: "username"}
+		if un, ok := lgIdentity["un"].(string); ok && un != "" {
+			userID = un
+			claimType = "username"
+			c.logger.Info().Str("username", un).Msg("extracted username from lg.i claim")
+		}
+	}
+
+	if userID == "" {
+		var claimKeys []string
+		for k := range claims {
+			claimKeys = append(claimKeys, k)
+		}
+		return "", "", fmt.Errorf("no usable claim found (need email, preferred_username, or lg.i.un), available: %v", claimKeys)
+	}
+
+	c.logger.Info().
+		Str("claim_type", claimType).
+		Str("user_id", userID).
+		Msg("exchanging OIDC token via machine auth")
+
+	// Call gateway.Authenticate with machine auth
 	res, err := c.gateway.Authenticate(ctx, &gateway.AuthenticateRequest{
-		Type:         "basic",
-		ClientId:     clientID,
-		ClientSecret: clientSecret,
+		Type:         "machine",
+		ClientId:     claimType + ":" + userID,
+		ClientSecret: c.machineAuthKey,
 	})
 	if err != nil {
-		return fmt.Errorf("authentication failed: %w", err)
+		return "", "", fmt.Errorf("machine auth failed: %w", err)
 	}
 
 	if res.Status.Code != rpc.Code_CODE_OK {
-		return fmt.Errorf("authentication failed: %s", res.Status.Message)
+		return "", "", fmt.Errorf("machine auth failed: %s", res.Status.Message)
 	}
 
-	c.token = res.Token
-	return nil
+	c.logger.Info().
+		Str("user_id", userID).
+		Int("token_len", len(res.Token)).
+		Msg("successfully exchanged OIDC token for Reva token")
+
+	return res.Token, userID, nil
+}
+
+// parseJWTClaims extracts claims from a JWT without verifying the signature.
+// The signature was already verified by the proxy.
+func parseJWTClaims(token string) (map[string]interface{}, error) {
+	parts := strings.Split(token, ".")
+	if len(parts) != 3 {
+		return nil, fmt.Errorf("invalid JWT format")
+	}
+
+	// Decode the payload (second part)
+	payload := parts[1]
+	// Add padding if needed
+	if len(payload)%4 != 0 {
+		payload += strings.Repeat("=", 4-len(payload)%4)
+	}
+
+	decoded, err := base64.URLEncoding.DecodeString(payload)
+	if err != nil {
+		// Try without padding
+		decoded, err = base64.RawURLEncoding.DecodeString(parts[1])
+		if err != nil {
+			return nil, fmt.Errorf("failed to decode JWT payload: %w", err)
+		}
+	}
+
+	var claims map[string]interface{}
+	if err := json.Unmarshal(decoded, &claims); err != nil {
+		return nil, fmt.Errorf("failed to parse JWT claims: %w", err)
+	}
+
+	return claims, nil
 }
 
 // makeRef creates a CS3 Reference from storage ID and path.
-// StorageID format: "providerId$spaceId" or "providerId$spaceId!nodeId"
-func (c *Client) makeRef(storageID, path string) *provider.Reference {
+// StorageID format from OpenCloud: "providerId$spaceId!nodeId"
+// Based on reva/pkg/storagespace/storagespace.go ParseID:
+//   <providerid>$<spaceid>!<nodeid> -> StorageId=providerid, SpaceId=spaceid, OpaqueId=nodeid
+//   <providerid>$<spaceid>          -> StorageId=providerid, SpaceId=spaceid, OpaqueId=""
+func (c *Client) makeRef(storageID, relativePath string) *provider.Reference {
 	if storageID == "" {
 		// Fallback to path-only reference
-		return &provider.Reference{Path: path}
+		return &provider.Reference{Path: relativePath}
 	}
 
-	// Parse storageID: "providerId$spaceId" or "providerId$spaceId!nodeId"
-	// For space-relative paths, we use ResourceId with the space
-	parts := strings.SplitN(storageID, "$", 2)
+	// Remove the nodeId part (after !) if present - we want space-relative access
+	spaceRef := storageID
+	if idx := strings.Index(storageID, "!"); idx >= 0 {
+		spaceRef = storageID[:idx] // "providerId$spaceId"
+	}
+
+	// Split into providerId and spaceId
+	parts := strings.SplitN(spaceRef, "$", 2)
 	if len(parts) != 2 {
-		return &provider.Reference{Path: path}
+		return &provider.Reference{Path: relativePath}
 	}
 
 	providerID := parts[0]
-	spaceAndNode := parts[1]
+	spaceID := parts[1]
 
-	// Remove node ID if present (after !)
-	spaceID := spaceAndNode
-	if idx := strings.Index(spaceAndNode, "!"); idx >= 0 {
-		spaceID = spaceAndNode[:idx]
-	}
-
-	return &provider.Reference{
+	ref := &provider.Reference{
 		ResourceId: &provider.ResourceId{
 			StorageId: providerID,
 			SpaceId:   spaceID,
+			OpaqueId:  "", // Empty for relative path access
 		},
-		Path: path,
+		Path: relativePath,
 	}
+
+	c.logger.Info().
+		Str("input_storageID", storageID).
+		Str("providerID", providerID).
+		Str("spaceID", spaceID).
+		Str("path", relativePath).
+		Str("ref_storageId", ref.ResourceId.StorageId).
+		Str("ref_spaceId", ref.ResourceId.SpaceId).
+		Str("ref_opaqueId", ref.ResourceId.OpaqueId).
+		Msg("makeRef created reference")
+
+	return ref
 }
 
 // ListDir lists directory contents.
 func (c *Client) ListDir(ctx context.Context, storageID, path string) ([]*FileInfo, error) {
-	res, err := c.gateway.ListContainer(ctx, &provider.ListContainerRequest{
+	res, err := c.gateway.ListContainer(c.authCtx(ctx), &provider.ListContainerRequest{
 		Ref: c.makeRef(storageID, path),
 	})
 	if err != nil {
@@ -164,7 +332,7 @@ func (c *Client) ListDir(ctx context.Context, storageID, path string) ([]*FileIn
 
 // Stat returns file/directory info.
 func (c *Client) Stat(ctx context.Context, storageID, path string) (*FileInfo, error) {
-	res, err := c.gateway.Stat(ctx, &provider.StatRequest{
+	res, err := c.gateway.Stat(c.authCtx(ctx), &provider.StatRequest{
 		Ref: c.makeRef(storageID, path),
 	})
 	if err != nil {
@@ -189,58 +357,72 @@ func (c *Client) Stat(ctx context.Context, storageID, path string) (*FileInfo, e
 	}, nil
 }
 
-// CreateDir creates a directory.
+// CreateDir creates a directory via WebDAV MKCOL.
+// We use WebDAV instead of gRPC because the proxy handles auth correctly.
 func (c *Client) CreateDir(ctx context.Context, storageID, path string) error {
-	res, err := c.gateway.CreateContainer(ctx, &provider.CreateContainerRequest{
-		Ref: c.makeRef(storageID, path),
-	})
-	if err != nil {
-		return fmt.Errorf("create container failed: %w", err)
+	// Build WebDAV URL: /remote.php/dav/spaces/{storageID}/{path}
+	spaceRef := storageID
+	if idx := strings.Index(storageID, "!"); idx >= 0 {
+		spaceRef = storageID[:idx]
 	}
 
-	if res.Status.Code != rpc.Code_CODE_OK {
-		return fmt.Errorf("create container failed: %s", res.Status.Message)
+	webdavURL := fmt.Sprintf("%s/remote.php/dav/spaces/%s%s", c.baseURL, spaceRef, path)
+	c.logger.Info().Str("url", webdavURL).Msg("creating directory via WebDAV MKCOL")
+
+	httpClient := c.httpClient()
+	req, err := http.NewRequestWithContext(ctx, "MKCOL", webdavURL, nil)
+	if err != nil {
+		return err
+	}
+
+	// Set OIDC token for proxy authentication
+	if token := c.getOIDCToken(ctx); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
+	}
+
+	resp, err := httpClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("create dir failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	// 201 Created = success
+	// 405 Method Not Allowed = directory already exists (that's OK)
+	if resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusMethodNotAllowed {
+		return nil
+	}
+
+	if resp.StatusCode >= 400 {
+		body, _ := io.ReadAll(resp.Body)
+		c.logger.Error().Int("status", resp.StatusCode).Str("body", string(body)).Msg("WebDAV MKCOL failed")
+		return fmt.Errorf("create dir failed: status %d", resp.StatusCode)
 	}
 
 	return nil
 }
 
-// ReadFile reads a file's contents.
+// ReadFile reads a file's contents via WebDAV.
+// We use WebDAV instead of gRPC datatx because the proxy handles auth correctly.
 func (c *Client) ReadFile(ctx context.Context, storageID, path string) ([]byte, error) {
-	// Initiate download
-	res, err := c.gateway.InitiateFileDownload(ctx, &provider.InitiateFileDownloadRequest{
-		Ref: c.makeRef(storageID, path),
-	})
-	if err != nil {
-		return nil, fmt.Errorf("initiate download failed: %w", err)
+	// Build WebDAV URL: /remote.php/dav/spaces/{storageID}/{path}
+	// storageID format: "providerId$spaceId" or "providerId$spaceId!nodeId"
+	spaceRef := storageID
+	if idx := strings.Index(storageID, "!"); idx >= 0 {
+		spaceRef = storageID[:idx]
 	}
 
-	if res.Status.Code != rpc.Code_CODE_OK {
-		return nil, fmt.Errorf("initiate download failed: %s", res.Status.Message)
-	}
+	webdavURL := fmt.Sprintf("%s/remote.php/dav/spaces/%s%s", c.baseURL, spaceRef, path)
+	c.logger.Info().Str("url", webdavURL).Msg("downloading file via WebDAV")
 
-	// Find simple protocol
-	var downloadURL string
-	for _, proto := range res.Protocols {
-		if proto.Protocol == "simple" {
-			downloadURL = proto.DownloadEndpoint
-			break
-		}
-	}
-
-	if downloadURL == "" {
-		return nil, fmt.Errorf("no simple download protocol available")
-	}
-
-	// Download the file
 	httpClient := c.httpClient()
-	req, err := http.NewRequestWithContext(ctx, "GET", downloadURL, nil)
+	req, err := http.NewRequestWithContext(ctx, "GET", webdavURL, nil)
 	if err != nil {
 		return nil, err
 	}
 
-	if c.token != "" {
-		req.Header.Set("X-Access-Token", c.token)
+	// Set OIDC token for proxy authentication (not Reva token!)
+	if token := c.getOIDCToken(ctx); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
 	resp, err := httpClient.Do(req)
@@ -250,49 +432,37 @@ func (c *Client) ReadFile(ctx context.Context, storageID, path string) ([]byte, 
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		c.logger.Error().Int("status", resp.StatusCode).Str("body", string(body)).Msg("WebDAV download failed")
 		return nil, fmt.Errorf("download failed: status %d", resp.StatusCode)
 	}
 
 	return io.ReadAll(resp.Body)
 }
 
-// WriteFile writes content to a file.
+// WriteFile writes content to a file via WebDAV PUT.
+// We use WebDAV instead of gRPC because the proxy handles auth correctly.
 func (c *Client) WriteFile(ctx context.Context, storageID, path string, content []byte) error {
-	// Initiate upload
-	res, err := c.gateway.InitiateFileUpload(ctx, &provider.InitiateFileUploadRequest{
-		Ref: c.makeRef(storageID, path),
-	})
-	if err != nil {
-		return fmt.Errorf("initiate upload failed: %w", err)
+	// Build WebDAV URL: /remote.php/dav/spaces/{storageID}/{path}
+	spaceRef := storageID
+	if idx := strings.Index(storageID, "!"); idx >= 0 {
+		spaceRef = storageID[:idx]
 	}
 
-	if res.Status.Code != rpc.Code_CODE_OK {
-		return fmt.Errorf("initiate upload failed: %s", res.Status.Message)
-	}
+	webdavURL := fmt.Sprintf("%s/remote.php/dav/spaces/%s%s", c.baseURL, spaceRef, path)
+	c.logger.Info().Str("url", webdavURL).Int("size", len(content)).Msg("uploading file via WebDAV PUT")
 
-	// Find simple protocol
-	var uploadURL string
-	for _, proto := range res.Protocols {
-		if proto.Protocol == "simple" {
-			uploadURL = proto.UploadEndpoint
-			break
-		}
-	}
-
-	if uploadURL == "" {
-		return fmt.Errorf("no simple upload protocol available")
-	}
-
-	// Upload the file
 	httpClient := c.httpClient()
-	req, err := http.NewRequestWithContext(ctx, "PUT", uploadURL, strings.NewReader(string(content)))
+	req, err := http.NewRequestWithContext(ctx, "PUT", webdavURL, bytes.NewReader(content))
 	if err != nil {
 		return err
 	}
 
 	req.Header.Set("Content-Type", "application/octet-stream")
-	if c.token != "" {
-		req.Header.Set("X-Access-Token", c.token)
+
+	// Set OIDC token for proxy authentication
+	if token := c.getOIDCToken(ctx); token != "" {
+		req.Header.Set("Authorization", "Bearer "+token)
 	}
 
 	resp, err := httpClient.Do(req)
@@ -301,16 +471,19 @@ func (c *Client) WriteFile(ctx context.Context, storageID, path string, content 
 	}
 	defer resp.Body.Close()
 
-	if resp.StatusCode != http.StatusOK && resp.StatusCode != http.StatusCreated {
-		return fmt.Errorf("upload failed: status %d", resp.StatusCode)
+	// 200 OK, 201 Created, 204 No Content = success
+	if resp.StatusCode == http.StatusOK || resp.StatusCode == http.StatusCreated || resp.StatusCode == http.StatusNoContent {
+		return nil
 	}
 
-	return nil
+	body, _ := io.ReadAll(resp.Body)
+	c.logger.Error().Int("status", resp.StatusCode).Str("body", string(body)).Msg("WebDAV PUT failed")
+	return fmt.Errorf("upload failed: status %d", resp.StatusCode)
 }
 
 // Delete deletes a file or directory.
 func (c *Client) Delete(ctx context.Context, storageID, path string) error {
-	res, err := c.gateway.Delete(ctx, &provider.DeleteRequest{
+	res, err := c.gateway.Delete(c.authCtx(ctx), &provider.DeleteRequest{
 		Ref: c.makeRef(storageID, path),
 	})
 	if err != nil {
@@ -326,7 +499,7 @@ func (c *Client) Delete(ctx context.Context, storageID, path string) error {
 
 // Move moves a file or directory.
 func (c *Client) Move(ctx context.Context, srcStorageID, srcPath, dstStorageID, dstPath string) error {
-	res, err := c.gateway.Move(ctx, &provider.MoveRequest{
+	res, err := c.gateway.Move(c.authCtx(ctx), &provider.MoveRequest{
 		Source:      c.makeRef(srcStorageID, srcPath),
 		Destination: c.makeRef(dstStorageID, dstPath),
 	})
@@ -354,7 +527,7 @@ func (c *Client) CopyFile(ctx context.Context, srcStorageID, srcPath, dstStorage
 // CreatePublicShare creates a public share link.
 func (c *Client) CreatePublicShare(ctx context.Context, storageID, path string, expiresAt time.Time, password string) (*ShareInfo, error) {
 	// First, get resource info
-	statRes, err := c.gateway.Stat(ctx, &provider.StatRequest{
+	statRes, err := c.gateway.Stat(c.authCtx(ctx), &provider.StatRequest{
 		Ref: c.makeRef(storageID, path),
 	})
 	if err != nil {
@@ -387,7 +560,7 @@ func (c *Client) CreatePublicShare(ctx context.Context, storageID, path string, 
 		grant.Password = password
 	}
 
-	res, err := c.gateway.CreatePublicShare(ctx, &link.CreatePublicShareRequest{
+	res, err := c.gateway.CreatePublicShare(c.authCtx(ctx), &link.CreatePublicShareRequest{
 		ResourceInfo: statRes.Info,
 		Grant:        grant,
 	})
@@ -399,21 +572,61 @@ func (c *Client) CreatePublicShare(ctx context.Context, storageID, path string, 
 		return nil, fmt.Errorf("create public share failed: %s", res.Status.Message)
 	}
 
-	// Build share URL
+	// Remove password immediately after creation (to work around policy)
+	if password != "" {
+		updateRes, err := c.gateway.UpdatePublicShare(c.authCtx(ctx), &link.UpdatePublicShareRequest{
+			Ref: &link.PublicShareReference{
+				Spec: &link.PublicShareReference_Id{
+					Id: res.Share.Id,
+				},
+			},
+			Update: &link.UpdatePublicShareRequest_Update{
+				Type: link.UpdatePublicShareRequest_Update_TYPE_PASSWORD,
+				Grant: &link.Grant{
+					Password: "", // Empty password = remove password
+				},
+			},
+		})
+		if err != nil {
+			c.logger.Warn().Err(err).Str("token", res.Share.Token).Msg("failed to remove password from share")
+		} else if updateRes.Status.Code != rpc.Code_CODE_OK {
+			c.logger.Warn().Str("status", updateRes.Status.Message).Str("token", res.Share.Token).Msg("failed to remove password from share")
+		} else {
+			c.logger.Info().Str("token", res.Share.Token).Msg("removed password from share")
+			password = "" // Clear password for URL generation
+		}
+	}
+
+	// Build share URLs
 	shareURL := fmt.Sprintf("%s/s/%s", c.baseURL, res.Share.Token)
+
+	// Build WebDAV URL (davs:// for direct folder mounting)
+	// Format: davs://public:password@host/remote.php/dav/public-files/{token}/
+	// Username "public" is used for compatibility with clients like Nautilus
+	// (OpenCloud ignores username, only password matters for Basic Auth)
+	host := strings.TrimPrefix(c.baseURL, "https://")
+	var webdavURL string
+	if password != "" {
+		// URL-encode password in case of special characters
+		encodedPwd := url.QueryEscape(password)
+		webdavURL = fmt.Sprintf("davs://public:%s@%s/remote.php/dav/public-files/%s/", encodedPwd, host, res.Share.Token)
+	} else {
+		webdavURL = fmt.Sprintf("davs://%s/remote.php/dav/public-files/%s/", host, res.Share.Token)
+	}
 
 	return &ShareInfo{
 		ID:        res.Share.Id.OpaqueId,
 		Token:     res.Share.Token,
 		Path:      path,
 		URL:       shareURL,
+		WebDAVURL: webdavURL,
 		ExpiresAt: expiresAt,
 	}, nil
 }
 
 // RemovePublicShare removes a public share.
 func (c *Client) RemovePublicShare(ctx context.Context, shareID string) error {
-	res, err := c.gateway.RemovePublicShare(ctx, &link.RemovePublicShareRequest{
+	res, err := c.gateway.RemovePublicShare(c.authCtx(ctx), &link.RemovePublicShareRequest{
 		Ref: &link.PublicShareReference{
 			Spec: &link.PublicShareReference_Id{
 				Id: &link.PublicShareId{

@@ -8,6 +8,12 @@ import (
 	"github.com/opencloud-eu/opencloud-classes/pkg/config"
 )
 
+// Build info - set from main
+var (
+	BuildVersion = "dev"
+	BuildTime    = "unknown"
+)
+
 // GetCommands provides all commands for this service.
 func GetCommands(cfg *config.Config) cli.Commands {
 	return []*cli.Command{

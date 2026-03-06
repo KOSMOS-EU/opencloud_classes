@@ -10,6 +10,17 @@ import (
 	"github.com/opencloud-eu/opencloud-classes/pkg/config/defaults"
 )
 
+// Build info - set via ldflags
+var (
+	BuildVersion = "dev"
+	BuildTime    = "unknown"
+)
+
+func init() {
+	command.BuildVersion = BuildVersion
+	command.BuildTime = BuildTime
+}
+
 func main() {
 	cfg := defaults.DefaultConfig()
 	cfg.Context, _ = signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM, syscall.SIGQUIT, syscall.SIGHUP)

@@ -8,7 +8,13 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 COPY . .
-RUN CGO_ENABLED=1 GOOS=linux go build -o /classes ./cmd/classes
+
+ARG BUILD_TIME
+ARG VERSION
+
+RUN CGO_ENABLED=1 GOOS=linux go build \
+    -ldflags "-X main.BuildVersion=${VERSION:-dev} -X main.BuildTime=${BUILD_TIME:-unknown}" \
+    -o /classes ./cmd/classes
 
 # Build stage for Vue.js portal
 FROM docker.io/node:20-alpine AS portal-builder

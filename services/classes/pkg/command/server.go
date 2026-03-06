@@ -29,6 +29,7 @@ func Server(cfg *config.Config) *cli.Command {
 		},
 		Action: func(c *cli.Context) error {
 			logger := logging.Configure(cfg.Service.Name, cfg.Log)
+			logger.Info().Str("version", BuildVersion).Str("build_time", BuildTime).Msg("starting classes service")
 
 			var cancel context.CancelFunc
 			if cfg.Context == nil {
@@ -46,10 +47,12 @@ func Server(cfg *config.Config) *cli.Command {
 			defer store.Close()
 
 			// Initialize storage (Reva or local)
+			// User authentication is handled per-request via OIDC->Reva token exchange
 			storage, err := reva.NewStorage(reva.Config{
-				GatewayAddr: cfg.Gateway.Addr,
-				Insecure:    cfg.Gateway.Insecure,
-				BaseURL:     cfg.PublicURL,
+				GatewayAddr:    cfg.Gateway.Addr,
+				Insecure:       cfg.Gateway.Insecure,
+				BaseURL:        cfg.PublicURL,
+				MachineAuthKey: cfg.Gateway.MachineAuthKey,
 			}, logger)
 			if err != nil {
 				logger.Fatal().Err(err).Msg("failed to initialize storage")

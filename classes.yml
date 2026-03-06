@@ -11,6 +11,9 @@
 #   4. DNS: classes.brandis.eu -> gleiche IP wie cloud.brandis.eu
 #   5. docker compose up -d --build
 #
+# WICHTIG: CLASSES_MACHINE_AUTH_KEY muss dem Wert von machine_auth_api_key
+# aus /data/opencloud_full/config/ocis.yaml entsprechen!
+#
 ---
 services:
   classes:
@@ -24,9 +27,13 @@ services:
       # Auth
       - CLASSES_PORTAL_JWT_SECRET=${CLASSES_JWT_SECRET:-change-me}
 
-      # OpenCloud Verbindung
+      # OpenCloud Verbindung - MACHINE_AUTH_KEY erforderlich für Token-Exchange
       - CLASSES_PUBLIC_URL=https://${OC_DOMAIN:-cloud.brandis.eu}
       - CLASSES_GATEWAY_ADDR=opencloud:9142
+      - CLASSES_MACHINE_AUTH_KEY=${OC_MACHINE_AUTH_API_KEY}
+
+      # CORS für Browser-Requests aus OpenCloud Web
+      - CLASSES_CORS_ORIGINS=https://${OC_DOMAIN:-cloud.brandis.eu}
 
       # Logging
       - CLASSES_LOG_LEVEL=${LOG_LEVEL:-info}

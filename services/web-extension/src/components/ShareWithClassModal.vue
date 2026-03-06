@@ -3,18 +3,18 @@
     <!-- Preview Info -->
     <div class="preview-section">
       <div class="info-row">
-        <span class="label">Class file:</span>
+        <span class="label">Klassenliste:</span>
         <span class="value">{{ preview.class_file }}</span>
       </div>
       <div class="info-row">
-        <span class="label">Students:</span>
+        <span class="label">Schüler:</span>
         <span class="value">{{ preview.student_count }}</span>
         <button
           type="button"
           class="toggle-list-btn"
           @click="toggleStudents"
         >
-          {{ showStudents ? 'Hide' : 'Show' }}
+          {{ showStudents ? 'Ausblenden' : 'Anzeigen' }}
         </button>
       </div>
 
@@ -26,52 +26,45 @@
       </div>
     </div>
 
-    <!-- Form -->
-    <form @submit.prevent="handleSubmit" class="share-form">
+    <!-- Form fields only - buttons handled by modal -->
+    <div class="share-form">
       <div class="form-group">
-        <label for="taskName">Task name</label>
+        <label for="taskName">Aufgabenname</label>
         <input
           id="taskName"
-          v-model="taskName"
+          v-model="formState.taskName"
           type="text"
-          placeholder="Enter task name"
-          required
+          placeholder="Name der Aufgabe"
         />
       </div>
 
       <div class="form-group">
-        <label for="expiration">Valid for</label>
-        <select id="expiration" v-model="expirationHours">
-          <option :value="24">1 day</option>
-          <option :value="72">3 days</option>
-          <option :value="168">1 week</option>
-          <option :value="336">2 weeks</option>
-          <option :value="720">1 month</option>
+        <label for="expiration">Gültig für</label>
+        <select id="expiration" v-model="formState.expirationHours">
+          <option :value="24">1 Tag</option>
+          <option :value="72">3 Tage</option>
+          <option :value="168">1 Woche</option>
+          <option :value="336">2 Wochen</option>
+          <option :value="720">1 Monat</option>
         </select>
       </div>
-
-      <div class="form-actions">
-        <button type="button" class="cancel-btn" @click="handleCancel">
-          Cancel
-        </button>
-        <button type="submit" class="confirm-btn" :disabled="loading">
-          {{ loading ? 'Creating...' : 'Create Shares' }}
-        </button>
-      </div>
-    </form>
+    </div>
   </div>
 </template>
 
 <script lang="ts">
-import { defineComponent, ref, PropType } from 'vue'
-import { useModals } from '@opencloud-eu/web-pkg'
-import { storeToRefs } from 'pinia'
+import { defineComponent, ref, PropType, watch } from 'vue'
 
 interface PreviewResponse {
   class_file: string
   students: string[]
   student_count: number
   suggested_task_name: string
+}
+
+interface FormState {
+  taskName: string
+  expirationHours: number
 }
 
 export default defineComponent({
@@ -81,53 +74,21 @@ export default defineComponent({
       type: Object as PropType<PreviewResponse>,
       required: true
     },
-    resourcePath: {
-      type: String,
-      required: true
-    },
-    onConfirm: {
-      type: Function as PropType<(title: string, expirationHours: number) => Promise<void>>,
+    formState: {
+      type: Object as PropType<FormState>,
       required: true
     }
   },
   setup(props) {
-    const modals = useModals()
-    const { activeModal } = storeToRefs(modals)
-    const { removeModal } = modals
-
     const showStudents = ref(false)
-    const taskName = ref(props.preview.suggested_task_name)
-    const expirationHours = ref(72)
-    const loading = ref(false)
 
     const toggleStudents = () => {
       showStudents.value = !showStudents.value
     }
 
-    const handleCancel = () => {
-      if (activeModal.value) {
-        removeModal(activeModal.value.id)
-      }
-    }
-
-    const handleSubmit = async () => {
-      loading.value = true
-      try {
-        await props.onConfirm(taskName.value, expirationHours.value)
-        handleCancel()
-      } finally {
-        loading.value = false
-      }
-    }
-
     return {
       showStudents,
-      taskName,
-      expirationHours,
-      loading,
-      toggleStudents,
-      handleCancel,
-      handleSubmit
+      toggleStudents
     }
   }
 })
@@ -135,14 +96,15 @@ export default defineComponent({
 
 <style scoped>
 .share-with-class-modal {
-  padding: 16px 0;
+  padding: 8px 0;
 }
 
 .preview-section {
-  background: #f5f5f5;
   border-radius: 8px;
-  padding: 16px;
-  margin-bottom: 24px;
+  padding: 12px;
+  margin-bottom: 16px;
+  border: 1px solid currentColor;
+  opacity: 0.9;
 }
 
 .info-row {
@@ -158,7 +120,6 @@ export default defineComponent({
 
 .label {
   font-weight: 500;
-  color: #666;
 }
 
 .value {
@@ -168,31 +129,33 @@ export default defineComponent({
 .toggle-list-btn {
   margin-left: auto;
   background: transparent;
-  border: 1px solid #ddd;
+  border: 1px solid currentColor;
   padding: 4px 12px;
   border-radius: 4px;
   cursor: pointer;
   font-size: 12px;
+  color: inherit;
 }
 
 .toggle-list-btn:hover {
-  background: #eee;
+  opacity: 0.8;
 }
 
 .student-list {
   margin-top: 12px;
   max-height: 150px;
   overflow-y: auto;
-  border: 1px solid #ddd;
+  border: 1px solid currentColor;
   border-radius: 4px;
-  background: white;
 }
 
 .student-item {
   padding: 8px 12px;
   font-family: monospace;
   font-size: 13px;
-  border-bottom: 1px solid #eee;
+  color: inherit;
+  border-bottom: 1px solid currentColor;
+  opacity: 0.9;
 }
 
 .student-item:last-child {
@@ -219,55 +182,16 @@ export default defineComponent({
 .form-group input,
 .form-group select {
   padding: 10px 12px;
-  border: 1px solid #ddd;
+  border: 1px solid currentColor;
   border-radius: 4px;
   font-size: 14px;
+  background: transparent;
+  color: inherit;
 }
 
 .form-group input:focus,
 .form-group select:focus {
   outline: none;
-  border-color: #007bff;
-}
-
-.form-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: 12px;
-  margin-top: 8px;
-}
-
-.cancel-btn,
-.confirm-btn {
-  padding: 10px 20px;
-  border-radius: 4px;
-  font-size: 14px;
-  cursor: pointer;
-  transition: all 0.2s;
-}
-
-.cancel-btn {
-  background: transparent;
-  border: 1px solid #ddd;
-  color: #333;
-}
-
-.cancel-btn:hover {
-  background: #f5f5f5;
-}
-
-.confirm-btn {
-  background: #007bff;
-  border: none;
-  color: white;
-}
-
-.confirm-btn:hover:not(:disabled) {
-  background: #0056b3;
-}
-
-.confirm-btn:disabled {
-  background: #ccc;
-  cursor: not-allowed;
+  opacity: 1;
 }
 </style>
