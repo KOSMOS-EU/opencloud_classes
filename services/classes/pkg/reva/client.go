@@ -101,10 +101,43 @@ func (c *Client) Authenticate(ctx context.Context, clientID, clientSecret string
 	return nil
 }
 
+// makeRef creates a CS3 Reference from storage ID and path.
+// StorageID format: "providerId$spaceId" or "providerId$spaceId!nodeId"
+func (c *Client) makeRef(storageID, path string) *provider.Reference {
+	if storageID == "" {
+		// Fallback to path-only reference
+		return &provider.Reference{Path: path}
+	}
+
+	// Parse storageID: "providerId$spaceId" or "providerId$spaceId!nodeId"
+	// For space-relative paths, we use ResourceId with the space
+	parts := strings.SplitN(storageID, "$", 2)
+	if len(parts) != 2 {
+		return &provider.Reference{Path: path}
+	}
+
+	providerID := parts[0]
+	spaceAndNode := parts[1]
+
+	// Remove node ID if present (after !)
+	spaceID := spaceAndNode
+	if idx := strings.Index(spaceAndNode, "!"); idx >= 0 {
+		spaceID = spaceAndNode[:idx]
+	}
+
+	return &provider.Reference{
+		ResourceId: &provider.ResourceId{
+			StorageId: providerID,
+			SpaceId:   spaceID,
+		},
+		Path: path,
+	}
+}
+
 // ListDir lists directory contents.
-func (c *Client) ListDir(ctx context.Context, path string) ([]*FileInfo, error) {
+func (c *Client) ListDir(ctx context.Context, storageID, path string) ([]*FileInfo, error) {
 	res, err := c.gateway.ListContainer(ctx, &provider.ListContainerRequest{
-		Ref: &provider.Reference{Path: path},
+		Ref: c.makeRef(storageID, path),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("list container failed: %w", err)
@@ -130,9 +163,9 @@ func (c *Client) ListDir(ctx context.Context, path string) ([]*FileInfo, error) 
 }
 
 // Stat returns file/directory info.
-func (c *Client) Stat(ctx context.Context, path string) (*FileInfo, error) {
+func (c *Client) Stat(ctx context.Context, storageID, path string) (*FileInfo, error) {
 	res, err := c.gateway.Stat(ctx, &provider.StatRequest{
-		Ref: &provider.Reference{Path: path},
+		Ref: c.makeRef(storageID, path),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("stat failed: %w", err)
@@ -157,9 +190,9 @@ func (c *Client) Stat(ctx context.Context, path string) (*FileInfo, error) {
 }
 
 // CreateDir creates a directory.
-func (c *Client) CreateDir(ctx context.Context, path string) error {
+func (c *Client) CreateDir(ctx context.Context, storageID, path string) error {
 	res, err := c.gateway.CreateContainer(ctx, &provider.CreateContainerRequest{
-		Ref: &provider.Reference{Path: path},
+		Ref: c.makeRef(storageID, path),
 	})
 	if err != nil {
 		return fmt.Errorf("create container failed: %w", err)
@@ -173,10 +206,10 @@ func (c *Client) CreateDir(ctx context.Context, path string) error {
 }
 
 // ReadFile reads a file's contents.
-func (c *Client) ReadFile(ctx context.Context, path string) ([]byte, error) {
+func (c *Client) ReadFile(ctx context.Context, storageID, path string) ([]byte, error) {
 	// Initiate download
 	res, err := c.gateway.InitiateFileDownload(ctx, &provider.InitiateFileDownloadRequest{
-		Ref: &provider.Reference{Path: path},
+		Ref: c.makeRef(storageID, path),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("initiate download failed: %w", err)
@@ -224,10 +257,10 @@ func (c *Client) ReadFile(ctx context.Context, path string) ([]byte, error) {
 }
 
 // WriteFile writes content to a file.
-func (c *Client) WriteFile(ctx context.Context, path string, content []byte) error {
+func (c *Client) WriteFile(ctx context.Context, storageID, path string, content []byte) error {
 	// Initiate upload
 	res, err := c.gateway.InitiateFileUpload(ctx, &provider.InitiateFileUploadRequest{
-		Ref: &provider.Reference{Path: path},
+		Ref: c.makeRef(storageID, path),
 	})
 	if err != nil {
 		return fmt.Errorf("initiate upload failed: %w", err)
@@ -276,9 +309,9 @@ func (c *Client) WriteFile(ctx context.Context, path string, content []byte) err
 }
 
 // Delete deletes a file or directory.
-func (c *Client) Delete(ctx context.Context, path string) error {
+func (c *Client) Delete(ctx context.Context, storageID, path string) error {
 	res, err := c.gateway.Delete(ctx, &provider.DeleteRequest{
-		Ref: &provider.Reference{Path: path},
+		Ref: c.makeRef(storageID, path),
 	})
 	if err != nil {
 		return fmt.Errorf("delete failed: %w", err)
@@ -292,10 +325,10 @@ func (c *Client) Delete(ctx context.Context, path string) error {
 }
 
 // Move moves a file or directory.
-func (c *Client) Move(ctx context.Context, src, dst string) error {
+func (c *Client) Move(ctx context.Context, srcStorageID, srcPath, dstStorageID, dstPath string) error {
 	res, err := c.gateway.Move(ctx, &provider.MoveRequest{
-		Source:      &provider.Reference{Path: src},
-		Destination: &provider.Reference{Path: dst},
+		Source:      c.makeRef(srcStorageID, srcPath),
+		Destination: c.makeRef(dstStorageID, dstPath),
 	})
 	if err != nil {
 		return fmt.Errorf("move failed: %w", err)
@@ -309,20 +342,20 @@ func (c *Client) Move(ctx context.Context, src, dst string) error {
 }
 
 // CopyFile copies a single file (read + write).
-func (c *Client) CopyFile(ctx context.Context, src, dst string) error {
-	content, err := c.ReadFile(ctx, src)
+func (c *Client) CopyFile(ctx context.Context, srcStorageID, srcPath, dstStorageID, dstPath string) error {
+	content, err := c.ReadFile(ctx, srcStorageID, srcPath)
 	if err != nil {
 		return fmt.Errorf("failed to read source: %w", err)
 	}
 
-	return c.WriteFile(ctx, dst, content)
+	return c.WriteFile(ctx, dstStorageID, dstPath, content)
 }
 
 // CreatePublicShare creates a public share link.
-func (c *Client) CreatePublicShare(ctx context.Context, path string, expiresAt time.Time, password string) (*ShareInfo, error) {
+func (c *Client) CreatePublicShare(ctx context.Context, storageID, path string, expiresAt time.Time, password string) (*ShareInfo, error) {
 	// First, get resource info
 	statRes, err := c.gateway.Stat(ctx, &provider.StatRequest{
-		Ref: &provider.Reference{Path: path},
+		Ref: c.makeRef(storageID, path),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("stat failed: %w", err)

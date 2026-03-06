@@ -21,6 +21,7 @@ import (
 
 // PreviewRequest is the request body for previewing a class distribution.
 type PreviewRequest struct {
+	StorageID    string `json:"storage_id"`
 	ResourcePath string `json:"resource_path"`
 }
 
@@ -34,6 +35,7 @@ type PreviewResponse struct {
 
 // ShareWithClassRequest is the request body for sharing with a class.
 type ShareWithClassRequest struct {
+	StorageID       string `json:"storage_id"`
 	ResourceID      string `json:"resource_id"`
 	ResourcePath    string `json:"resource_path"` // Alternative: direct path to folder
 	ExpirationHours int    `json:"expiration_hours,omitempty"`
@@ -74,20 +76,23 @@ func (s *classesService) Preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	// Create storage reference
+	ref := reva.StorageRef{StorageID: req.StorageID, Path: req.ResourcePath}
+
 	// Find class file using storage abstraction
-	classFileName, err := reva.FindClassFile(ctx, s.storage, req.ResourcePath)
+	classFileName, err := reva.FindClassFile(ctx, s.storage, ref)
 	if err != nil {
-		s.logger.Error().Err(err).Str("path", req.ResourcePath).Msg("failed to find class file")
+		s.logger.Error().Err(err).Str("path", req.ResourcePath).Str("storageId", req.StorageID).Msg("failed to find class file")
 		render.Status(r, http.StatusBadRequest)
 		render.JSON(w, r, map[string]string{"error": err.Error()})
 		return
 	}
 
 	// Read and parse class file
-	classFilePath := filepath.Join(req.ResourcePath, classFileName)
-	content, err := s.storage.ReadFile(ctx, classFilePath)
+	classFileRef := reva.StorageRef{StorageID: req.StorageID, Path: filepath.Join(req.ResourcePath, classFileName)}
+	content, err := s.storage.ReadFile(ctx, classFileRef)
 	if err != nil {
-		s.logger.Error().Err(err).Str("path", classFilePath).Msg("failed to read class file")
+		s.logger.Error().Err(err).Str("path", classFileRef.Path).Msg("failed to read class file")
 		render.Status(r, http.StatusBadRequest)
 		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to read %s: %v", classFileName, err)})
 		return
@@ -95,7 +100,7 @@ func (s *classesService) Preview(w http.ResponseWriter, r *http.Request) {
 
 	students, err := reva.ParseClassFile(content)
 	if err != nil {
-		s.logger.Error().Err(err).Str("path", classFilePath).Msg("failed to parse class file")
+		s.logger.Error().Err(err).Str("path", classFileRef.Path).Msg("failed to parse class file")
 		render.Status(r, http.StatusBadRequest)
 		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to parse %s: %v", classFileName, err)})
 		return
@@ -142,20 +147,23 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// Create storage reference
+	ref := reva.StorageRef{StorageID: req.StorageID, Path: resourcePath}
+
 	// Find class file using storage abstraction
-	classFileName, err := reva.FindClassFile(ctx, s.storage, resourcePath)
+	classFileName, err := reva.FindClassFile(ctx, s.storage, ref)
 	if err != nil {
-		s.logger.Error().Err(err).Str("path", resourcePath).Msg("failed to find class file")
+		s.logger.Error().Err(err).Str("path", resourcePath).Str("storageId", req.StorageID).Msg("failed to find class file")
 		render.Status(r, http.StatusBadRequest)
 		render.JSON(w, r, map[string]string{"error": err.Error()})
 		return
 	}
 
 	// Read and parse class file
-	classFilePath := filepath.Join(resourcePath, classFileName)
-	content, err := s.storage.ReadFile(ctx, classFilePath)
+	classFileRef := reva.StorageRef{StorageID: req.StorageID, Path: filepath.Join(resourcePath, classFileName)}
+	content, err := s.storage.ReadFile(ctx, classFileRef)
 	if err != nil {
-		s.logger.Error().Err(err).Str("path", classFilePath).Msg("failed to read class file")
+		s.logger.Error().Err(err).Str("path", classFileRef.Path).Msg("failed to read class file")
 		render.Status(r, http.StatusBadRequest)
 		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to read %s: %v", classFileName, err)})
 		return
@@ -163,7 +171,7 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 
 	students, err := reva.ParseClassFile(content)
 	if err != nil {
-		s.logger.Error().Err(err).Str("path", classFilePath).Msg("failed to parse class file")
+		s.logger.Error().Err(err).Str("path", classFileRef.Path).Msg("failed to parse class file")
 		render.Status(r, http.StatusBadRequest)
 		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to parse %s: %v", classFileName, err)})
 		return
@@ -214,7 +222,7 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 	sharesFileContent.WriteString(fmt.Sprintf("# Gültig bis: %s\n\n", expiresAt.Format("2006-01-02 15:04:05")))
 
 	for _, studentID := range students {
-		share, err := s.createStudentShare(ctx, resourcePath, studentID, classID, expiresAt)
+		share, err := s.createStudentShare(ctx, ref, studentID, classID, expiresAt)
 		if err != nil {
 			s.logger.Error().Err(err).Str("student", studentID).Msg("failed to create share for student")
 			continue
@@ -227,9 +235,9 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 	}
 
 	// Write SHARES.md using storage
-	sharesFilePath := filepath.Join(resourcePath, "SHARES.md")
-	if err := s.storage.WriteFile(ctx, sharesFilePath, []byte(sharesFileContent.String())); err != nil {
-		s.logger.Warn().Err(err).Str("path", sharesFilePath).Msg("failed to write SHARES.md")
+	sharesFileRef := reva.StorageRef{StorageID: req.StorageID, Path: filepath.Join(resourcePath, "SHARES.md")}
+	if err := s.storage.WriteFile(ctx, sharesFileRef, []byte(sharesFileContent.String())); err != nil {
+		s.logger.Warn().Err(err).Str("path", sharesFileRef.Path).Msg("failed to write SHARES.md")
 	}
 
 	response := ShareWithClassResponse{
@@ -245,24 +253,28 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 // createStudentShare creates a share for a single student.
 func (s *classesService) createStudentShare(
 	ctx context.Context,
-	resourcePath string,
+	baseRef reva.StorageRef,
 	studentID string,
 	classID string,
 	expiresAt time.Time,
 ) (*StudentShareInfo, error) {
-	// Create student subfolder
-	studentFolderPath := filepath.Join(resourcePath, studentID)
-	if err := s.storage.CreateDir(ctx, studentFolderPath); err != nil {
+	// Create student subfolder reference
+	studentFolderRef := reva.StorageRef{
+		StorageID: baseRef.StorageID,
+		Path:      filepath.Join(baseRef.Path, studentID),
+	}
+
+	if err := s.storage.CreateDir(ctx, studentFolderRef); err != nil {
 		return nil, fmt.Errorf("failed to create student folder: %w", err)
 	}
 
 	// Copy contents (excluding CLASS.md and SHARES.md)
-	if err := reva.CopyFolderContents(ctx, s.storage, resourcePath, studentFolderPath); err != nil {
+	if err := reva.CopyFolderContents(ctx, s.storage, baseRef, studentFolderRef); err != nil {
 		return nil, fmt.Errorf("failed to copy contents: %w", err)
 	}
 
 	// Create public share via storage (Reva or local mock)
-	shareInfo, err := s.storage.CreatePublicShare(ctx, studentFolderPath, expiresAt, "")
+	shareInfo, err := s.storage.CreatePublicShare(ctx, studentFolderRef, expiresAt, "")
 	if err != nil {
 		return nil, fmt.Errorf("failed to create share: %w", err)
 	}
@@ -282,7 +294,7 @@ func (s *classesService) createStudentShare(
 		ShareToken:          shareInfo.Token,
 		ShareLink:           shareInfo.URL,
 		Password:            "", // No password needed, share link is secret
-		FolderPath:          studentFolderPath,
+		FolderPath:          studentFolderRef.Path,
 		ExpiresAt:           expiresAt,
 		CreatedAt:           time.Now(),
 	}
@@ -294,7 +306,7 @@ func (s *classesService) createStudentShare(
 	return &StudentShareInfo{
 		StudentID:  studentID,
 		ShareLink:  shareInfo.URL,
-		FolderPath: studentFolderPath,
+		FolderPath: studentFolderRef.Path,
 		ExpiresAt:  expiresAt.Unix(),
 	}, nil
 }

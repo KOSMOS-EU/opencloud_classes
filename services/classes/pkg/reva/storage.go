@@ -27,25 +27,31 @@ func generateToken(length int) string {
 	return base64.URLEncoding.EncodeToString(b)[:length]
 }
 
+// StorageRef combines storage ID and path for resource references.
+type StorageRef struct {
+	StorageID string // OpenCloud storage ID (includes space)
+	Path      string // Path within the space
+}
+
 // Storage provides an abstraction for file operations.
 // It can use either the local filesystem or the Reva/CS3 API.
 type Storage interface {
 	// ListDir lists directory contents
-	ListDir(ctx context.Context, path string) ([]*FileInfo, error)
+	ListDir(ctx context.Context, ref StorageRef) ([]*FileInfo, error)
 	// Stat returns file/directory info
-	Stat(ctx context.Context, path string) (*FileInfo, error)
+	Stat(ctx context.Context, ref StorageRef) (*FileInfo, error)
 	// CreateDir creates a directory
-	CreateDir(ctx context.Context, path string) error
+	CreateDir(ctx context.Context, ref StorageRef) error
 	// ReadFile reads a file's contents
-	ReadFile(ctx context.Context, path string) ([]byte, error)
+	ReadFile(ctx context.Context, ref StorageRef) ([]byte, error)
 	// WriteFile writes content to a file
-	WriteFile(ctx context.Context, path string, content []byte) error
+	WriteFile(ctx context.Context, ref StorageRef, content []byte) error
 	// CopyFile copies a file
-	CopyFile(ctx context.Context, src, dst string) error
+	CopyFile(ctx context.Context, src, dst StorageRef) error
 	// Delete deletes a file or directory
-	Delete(ctx context.Context, path string) error
+	Delete(ctx context.Context, ref StorageRef) error
 	// CreatePublicShare creates a public share link
-	CreatePublicShare(ctx context.Context, path string, expiresAt time.Time, password string) (*ShareInfo, error)
+	CreatePublicShare(ctx context.Context, ref StorageRef, expiresAt time.Time, password string) (*ShareInfo, error)
 	// Close closes any connections
 	Close() error
 }
@@ -67,8 +73,8 @@ func NewLocalStorage(logger zerolog.Logger, publicURL string) *LocalStorage {
 	}
 }
 
-func (s *LocalStorage) ListDir(ctx context.Context, path string) ([]*FileInfo, error) {
-	entries, err := os.ReadDir(path)
+func (s *LocalStorage) ListDir(ctx context.Context, ref StorageRef) ([]*FileInfo, error) {
+	entries, err := os.ReadDir(ref.Path)
 	if err != nil {
 		return nil, err
 	}
@@ -80,7 +86,7 @@ func (s *LocalStorage) ListDir(ctx context.Context, path string) ([]*FileInfo, e
 			continue
 		}
 		files = append(files, &FileInfo{
-			Path:    filepath.Join(path, entry.Name()),
+			Path:    filepath.Join(ref.Path, entry.Name()),
 			Name:    entry.Name(),
 			IsDir:   entry.IsDir(),
 			Size:    uint64(info.Size()),
@@ -90,8 +96,8 @@ func (s *LocalStorage) ListDir(ctx context.Context, path string) ([]*FileInfo, e
 	return files, nil
 }
 
-func (s *LocalStorage) Stat(ctx context.Context, path string) (*FileInfo, error) {
-	info, err := os.Stat(path)
+func (s *LocalStorage) Stat(ctx context.Context, ref StorageRef) (*FileInfo, error) {
+	info, err := os.Stat(ref.Path)
 	if os.IsNotExist(err) {
 		return nil, nil
 	}
@@ -99,7 +105,7 @@ func (s *LocalStorage) Stat(ctx context.Context, path string) (*FileInfo, error)
 		return nil, err
 	}
 	return &FileInfo{
-		Path:    path,
+		Path:    ref.Path,
 		Name:    info.Name(),
 		IsDir:   info.IsDir(),
 		Size:    uint64(info.Size()),
@@ -107,37 +113,37 @@ func (s *LocalStorage) Stat(ctx context.Context, path string) (*FileInfo, error)
 	}, nil
 }
 
-func (s *LocalStorage) CreateDir(ctx context.Context, path string) error {
-	return os.MkdirAll(path, 0755)
+func (s *LocalStorage) CreateDir(ctx context.Context, ref StorageRef) error {
+	return os.MkdirAll(ref.Path, 0755)
 }
 
-func (s *LocalStorage) ReadFile(ctx context.Context, path string) ([]byte, error) {
-	return os.ReadFile(path)
+func (s *LocalStorage) ReadFile(ctx context.Context, ref StorageRef) ([]byte, error) {
+	return os.ReadFile(ref.Path)
 }
 
-func (s *LocalStorage) WriteFile(ctx context.Context, path string, content []byte) error {
-	return os.WriteFile(path, content, 0644)
+func (s *LocalStorage) WriteFile(ctx context.Context, ref StorageRef, content []byte) error {
+	return os.WriteFile(ref.Path, content, 0644)
 }
 
-func (s *LocalStorage) CopyFile(ctx context.Context, src, dst string) error {
-	content, err := os.ReadFile(src)
+func (s *LocalStorage) CopyFile(ctx context.Context, src, dst StorageRef) error {
+	content, err := os.ReadFile(src.Path)
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(dst, content, 0644)
+	return os.WriteFile(dst.Path, content, 0644)
 }
 
-func (s *LocalStorage) Delete(ctx context.Context, path string) error {
-	return os.RemoveAll(path)
+func (s *LocalStorage) Delete(ctx context.Context, ref StorageRef) error {
+	return os.RemoveAll(ref.Path)
 }
 
-func (s *LocalStorage) CreatePublicShare(ctx context.Context, path string, expiresAt time.Time, password string) (*ShareInfo, error) {
+func (s *LocalStorage) CreatePublicShare(ctx context.Context, ref StorageRef, expiresAt time.Time, password string) (*ShareInfo, error) {
 	// Generate mock share
 	token := generateToken(16)
 	share := &ShareInfo{
 		ID:        generateID(),
 		Token:     token,
-		Path:      path,
+		Path:      ref.Path,
 		URL:       fmt.Sprintf("%s/s/%s", s.publicURL, token),
 		ExpiresAt: expiresAt,
 	}
@@ -163,36 +169,36 @@ func NewRevaStorage(client *Client, logger zerolog.Logger) *RevaStorage {
 	}
 }
 
-func (s *RevaStorage) ListDir(ctx context.Context, path string) ([]*FileInfo, error) {
-	return s.client.ListDir(ctx, path)
+func (s *RevaStorage) ListDir(ctx context.Context, ref StorageRef) ([]*FileInfo, error) {
+	return s.client.ListDir(ctx, ref.StorageID, ref.Path)
 }
 
-func (s *RevaStorage) Stat(ctx context.Context, path string) (*FileInfo, error) {
-	return s.client.Stat(ctx, path)
+func (s *RevaStorage) Stat(ctx context.Context, ref StorageRef) (*FileInfo, error) {
+	return s.client.Stat(ctx, ref.StorageID, ref.Path)
 }
 
-func (s *RevaStorage) CreateDir(ctx context.Context, path string) error {
-	return s.client.CreateDir(ctx, path)
+func (s *RevaStorage) CreateDir(ctx context.Context, ref StorageRef) error {
+	return s.client.CreateDir(ctx, ref.StorageID, ref.Path)
 }
 
-func (s *RevaStorage) ReadFile(ctx context.Context, path string) ([]byte, error) {
-	return s.client.ReadFile(ctx, path)
+func (s *RevaStorage) ReadFile(ctx context.Context, ref StorageRef) ([]byte, error) {
+	return s.client.ReadFile(ctx, ref.StorageID, ref.Path)
 }
 
-func (s *RevaStorage) WriteFile(ctx context.Context, path string, content []byte) error {
-	return s.client.WriteFile(ctx, path, content)
+func (s *RevaStorage) WriteFile(ctx context.Context, ref StorageRef, content []byte) error {
+	return s.client.WriteFile(ctx, ref.StorageID, ref.Path, content)
 }
 
-func (s *RevaStorage) CopyFile(ctx context.Context, src, dst string) error {
-	return s.client.CopyFile(ctx, src, dst)
+func (s *RevaStorage) CopyFile(ctx context.Context, src, dst StorageRef) error {
+	return s.client.CopyFile(ctx, src.StorageID, src.Path, dst.StorageID, dst.Path)
 }
 
-func (s *RevaStorage) Delete(ctx context.Context, path string) error {
-	return s.client.Delete(ctx, path)
+func (s *RevaStorage) Delete(ctx context.Context, ref StorageRef) error {
+	return s.client.Delete(ctx, ref.StorageID, ref.Path)
 }
 
-func (s *RevaStorage) CreatePublicShare(ctx context.Context, path string, expiresAt time.Time, password string) (*ShareInfo, error) {
-	return s.client.CreatePublicShare(ctx, path, expiresAt, password)
+func (s *RevaStorage) CreatePublicShare(ctx context.Context, ref StorageRef, expiresAt time.Time, password string) (*ShareInfo, error) {
+	return s.client.CreatePublicShare(ctx, ref.StorageID, ref.Path, expiresAt, password)
 }
 
 func (s *RevaStorage) Close() error {
@@ -225,8 +231,8 @@ func IsClassFile(name string) bool {
 }
 
 // FindClassFile searches for a valid class file in the given directory.
-func FindClassFile(ctx context.Context, storage Storage, dirPath string) (string, error) {
-	files, err := storage.ListDir(ctx, dirPath)
+func FindClassFile(ctx context.Context, storage Storage, ref StorageRef) (string, error) {
+	files, err := storage.ListDir(ctx, ref)
 	if err != nil {
 		return "", fmt.Errorf("failed to read directory: %w", err)
 	}
@@ -273,7 +279,7 @@ func ParseClassFile(content []byte) ([]string, error) {
 }
 
 // CopyFolderContents copies folder contents, excluding class files and SHARES.md.
-func CopyFolderContents(ctx context.Context, storage Storage, src, dst string) error {
+func CopyFolderContents(ctx context.Context, storage Storage, src, dst StorageRef) error {
 	files, err := storage.ListDir(ctx, src)
 	if err != nil {
 		return err
@@ -285,10 +291,10 @@ func CopyFolderContents(ctx context.Context, storage Storage, src, dst string) e
 			continue
 		}
 
-		srcPath := filepath.Join(src, f.Name)
-		dstPath := filepath.Join(dst, f.Name)
+		srcFile := StorageRef{StorageID: src.StorageID, Path: filepath.Join(src.Path, f.Name)}
+		dstFile := StorageRef{StorageID: dst.StorageID, Path: filepath.Join(dst.Path, f.Name)}
 
-		if err := storage.CopyFile(ctx, srcPath, dstPath); err != nil {
+		if err := storage.CopyFile(ctx, srcFile, dstFile); err != nil {
 			return err
 		}
 	}

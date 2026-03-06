@@ -30,13 +30,13 @@ export default defineWebApplication({
 
     const classesApiUrl = applicationConfig?.classesApiUrl || 'https://classes.brandis.eu/api/v1/classes'
 
-    const fetchPreview = async (resourcePath: string): Promise<PreviewResponse> => {
+    const fetchPreview = async (storageId: string, resourcePath: string): Promise<PreviewResponse> => {
       let response: Response
       try {
         response = await fetch(`${classesApiUrl}/preview`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ resource_path: resourcePath })
+          body: JSON.stringify({ storage_id: storageId, resource_path: resourcePath })
         })
       } catch (e: any) {
         throw new Error(`Netzwerkfehler: ${e.message || 'Server nicht erreichbar'}`)
@@ -54,13 +54,13 @@ export default defineWebApplication({
       return response.json()
     }
 
-    const createShares = async (resourcePath: string, title: string, expirationHours: number) => {
+    const createShares = async (storageId: string, resourcePath: string, title: string, expirationHours: number) => {
       let response: Response
       try {
         response = await fetch(`${classesApiUrl}/share`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({ resource_path: resourcePath, title, expiration_hours: expirationHours })
+          body: JSON.stringify({ storage_id: storageId, resource_path: resourcePath, title, expiration_hours: expirationHours })
         })
       } catch (e: any) {
         throw new Error(`Netzwerkfehler: ${e.message || 'Server nicht erreichbar'}`)
@@ -80,19 +80,21 @@ export default defineWebApplication({
 
     const handler = async ({ resources }: FileActionOptions) => {
       const resource = resources[0]
+      const storageId = resource.storageId || ''
       const resourcePath = resource.path
 
       try {
-        const preview = await fetchPreview(resourcePath)
+        const preview = await fetchPreview(storageId, resourcePath)
         dispatchModal({
           title: 'Share with Class',
           customComponent: ShareWithClassModal,
           customComponentAttrs: () => ({
             preview,
+            storageId,
             resourcePath,
             onConfirm: async (title: string, expirationHours: number) => {
               try {
-                const result = await createShares(resourcePath, title, expirationHours)
+                const result = await createShares(storageId, resourcePath, title, expirationHours)
                 showMessage({
                   title: 'Shares created',
                   desc: `${result.student_count} students can now access their folders`
