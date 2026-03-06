@@ -1,0 +1,255 @@
+package svc
+
+import (
+	"io/fs"
+	"net"
+	"net/http"
+	"os"
+	"strings"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/chi/v5/middleware"
+	"github.com/go-chi/cors"
+	"github.com/go-chi/render"
+	"github.com/rs/zerolog"
+
+	"github.com/opencloud-eu/opencloud-classes/pkg/config"
+	"github.com/opencloud-eu/opencloud-classes/pkg/reva"
+	"github.com/opencloud-eu/opencloud-classes/pkg/service/v0/db"
+)
+
+// Service defines the service handlers.
+type Service interface {
+	http.Handler
+}
+
+// classesService implements the Service interface.
+type classesService struct {
+	logger  zerolog.Logger
+	config  *config.Config
+	mux     *chi.Mux
+	store   db.Store
+	storage reva.Storage
+}
+
+// NewService returns a new service implementation.
+func NewService(opts ...Option) (Service, error) {
+	options := newOptions(opts...)
+
+	m := chi.NewRouter()
+
+	// Middleware
+	m.Use(middleware.RequestID)
+	m.Use(middleware.RealIP)
+	m.Use(middleware.Logger)
+	m.Use(middleware.Recoverer)
+	m.Use(render.SetContentType(render.ContentTypeJSON))
+
+	svc := &classesService{
+		logger:  options.Logger,
+		config:  options.Config,
+		mux:     m,
+		store:   options.Store,
+		storage: options.Storage,
+	}
+
+	// Mount routes
+	m.Route(options.Config.HTTP.Root, func(r chi.Router) {
+		// Teacher/Admin API (internal, protected by IP allowlist)
+		r.Route("/api/v1/classes", func(r chi.Router) {
+			// CORS for browser requests from OpenCloud Web
+			r.Use(cors.Handler(cors.Options{
+				AllowedOrigins:   svc.getCORSOrigins(),
+				AllowedMethods:   []string{"GET", "POST", "DELETE", "OPTIONS"},
+				AllowedHeaders:   []string{"Accept", "Authorization", "Content-Type"},
+				AllowCredentials: true,
+				MaxAge:           300,
+			}))
+			r.Use(svc.apiAllowlistMiddleware)
+			r.Post("/preview", svc.Preview)
+			r.Post("/share", svc.ShareWithClass)
+			r.Get("/{classId}/shares", svc.GetClassShares)
+			r.Delete("/{classId}/shares", svc.RevokeClassShares)
+		})
+
+		// Admin API
+		r.Route("/admin", func(r chi.Router) {
+			r.Use(svc.adminAuthMiddleware)
+			r.Get("/students", svc.AdminListStudents)
+			r.Get("/distributions", svc.AdminListDistributions)
+			r.Post("/set-password", svc.AdminSetPassword)
+		})
+
+		// Student Portal API
+		r.Route("/portal", func(r chi.Router) {
+			r.Post("/login", svc.PortalLogin)
+			r.Post("/logout", svc.PortalLogout)
+			r.Route("/api", func(r chi.Router) {
+				r.Use(svc.portalAuthMiddleware)
+				r.Get("/assignments", svc.GetAssignments)
+			})
+
+			// Serve Vue.js static assets
+			if options.Config.Portal.Enabled && options.Config.Portal.AssetPath != "" {
+				if _, err := os.Stat(options.Config.Portal.AssetPath); err == nil {
+					fileServer := http.FileServer(http.Dir(options.Config.Portal.AssetPath))
+					r.Get("/*", func(w http.ResponseWriter, r *http.Request) {
+						// Try to serve the file, fall back to index.html for SPA routing
+						path := r.URL.Path
+						if path == "/portal" || path == "/portal/" {
+							path = "/index.html"
+						}
+
+						fsPath := options.Config.Portal.AssetPath + path[len("/portal"):]
+						if _, err := os.Stat(fsPath); os.IsNotExist(err) {
+							// Serve index.html for SPA routing
+							http.ServeFile(w, r, options.Config.Portal.AssetPath+"/index.html")
+							return
+						}
+
+						http.StripPrefix("/portal", fileServer).ServeHTTP(w, r)
+					})
+				}
+			}
+		})
+	})
+
+	return svc, nil
+}
+
+// ServeHTTP implements http.Handler.
+func (s *classesService) ServeHTTP(w http.ResponseWriter, r *http.Request) {
+	s.mux.ServeHTTP(w, r)
+}
+
+// Static serves static files from the given filesystem.
+func Static(fsys fs.FS, prefix string) http.Handler {
+	return http.StripPrefix(prefix, http.FileServer(http.FS(fsys)))
+}
+
+// apiAllowlistMiddleware checks if the request IP is in the allowed list.
+func (s *classesService) apiAllowlistMiddleware(next http.Handler) http.Handler {
+	// Parse allowed origins once
+	var allowedNets []*net.IPNet
+	var allowedIPs []net.IP
+
+	if s.config.API.AllowedOrigins != "" {
+		for _, origin := range strings.Split(s.config.API.AllowedOrigins, ",") {
+			origin = strings.TrimSpace(origin)
+			if origin == "" {
+				continue
+			}
+
+			// Check if it's a CIDR
+			if strings.Contains(origin, "/") {
+				_, ipNet, err := net.ParseCIDR(origin)
+				if err == nil {
+					allowedNets = append(allowedNets, ipNet)
+				}
+			} else {
+				// Single IP
+				ip := net.ParseIP(origin)
+				if ip != nil {
+					allowedIPs = append(allowedIPs, ip)
+				}
+			}
+		}
+	}
+
+	// Parse CORS origins for browser request validation
+	corsOrigins := s.getCORSOrigins()
+	allowBrowserRequests := len(corsOrigins) > 0 && (corsOrigins[0] == "*" || len(corsOrigins) > 0)
+
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// Check if this is a browser request with Origin header
+		origin := r.Header.Get("Origin")
+		if origin != "" && allowBrowserRequests {
+			// Validate origin against CORS whitelist
+			for _, allowed := range corsOrigins {
+				if allowed == "*" || allowed == origin {
+					// Valid CORS origin, allow the request
+					next.ServeHTTP(w, r)
+					return
+				}
+			}
+			// Origin not in whitelist
+			s.logger.Warn().Str("origin", origin).Msg("request from non-allowed origin")
+			render.Status(r, http.StatusForbidden)
+			render.JSON(w, r, map[string]string{"error": "origin not allowed"})
+			return
+		}
+
+		// If no allowlist configured, allow all
+		if len(allowedNets) == 0 && len(allowedIPs) == 0 {
+			next.ServeHTTP(w, r)
+			return
+		}
+
+		// Get client IP
+		clientIP := getClientIP(r)
+		ip := net.ParseIP(clientIP)
+		if ip == nil {
+			s.logger.Warn().Str("ip", clientIP).Msg("could not parse client IP")
+			render.Status(r, http.StatusForbidden)
+			render.JSON(w, r, map[string]string{"error": "access denied"})
+			return
+		}
+
+		// Check against allowed IPs
+		for _, allowedIP := range allowedIPs {
+			if allowedIP.Equal(ip) {
+				next.ServeHTTP(w, r)
+				return
+			}
+		}
+
+		// Check against allowed networks
+		for _, ipNet := range allowedNets {
+			if ipNet.Contains(ip) {
+				next.ServeHTTP(w, r)
+				return
+			}
+		}
+
+		s.logger.Warn().Str("ip", clientIP).Msg("request from non-allowed IP")
+		render.Status(r, http.StatusForbidden)
+		render.JSON(w, r, map[string]string{"error": "access denied"})
+	})
+}
+
+// getCORSOrigins returns the list of allowed CORS origins from config.
+func (s *classesService) getCORSOrigins() []string {
+	if s.config.API.CORSOrigins == "" {
+		// Allow all origins if not configured
+		return []string{"*"}
+	}
+	origins := strings.Split(s.config.API.CORSOrigins, ",")
+	for i, o := range origins {
+		origins[i] = strings.TrimSpace(o)
+	}
+	return origins
+}
+
+// getClientIP extracts the client IP from the request.
+func getClientIP(r *http.Request) string {
+	// Check X-Forwarded-For header (set by proxies/load balancers)
+	if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
+		// Take the first IP in the chain
+		if idx := strings.Index(xff, ","); idx != -1 {
+			return strings.TrimSpace(xff[:idx])
+		}
+		return strings.TrimSpace(xff)
+	}
+
+	// Check X-Real-IP header
+	if xri := r.Header.Get("X-Real-IP"); xri != "" {
+		return strings.TrimSpace(xri)
+	}
+
+	// Fall back to RemoteAddr
+	ip, _, err := net.SplitHostPort(r.RemoteAddr)
+	if err != nil {
+		return r.RemoteAddr
+	}
+	return ip
+}

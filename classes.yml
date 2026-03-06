@@ -1,0 +1,56 @@
+# OpenCloud Classes Service
+# Deployment für cloud.brandis.eu
+#
+# Nutzung:
+#   1. Dieses Repo nach /data/opencloud_classes kopieren
+#   2. Diese Datei nach /data/opencloud_full/classes.yml kopieren
+#   3. In /data/opencloud_full/.env hinzufügen:
+#      CLASSES=:classes.yml
+#      CLASSES_DOMAIN=classes.brandis.eu
+#      CLASSES_JWT_SECRET=<zufälliger-geheimer-schlüssel>
+#   4. DNS: classes.brandis.eu -> gleiche IP wie cloud.brandis.eu
+#   5. docker compose up -d --build
+#
+---
+services:
+  classes:
+    build:
+      context: /data/opencloud_classes/services/classes
+      dockerfile: Dockerfile
+    container_name: opencloud-classes
+    networks:
+      opencloud-net:
+    environment:
+      # Auth
+      - CLASSES_PORTAL_JWT_SECRET=${CLASSES_JWT_SECRET:-change-me}
+
+      # OpenCloud Verbindung
+      - CLASSES_PUBLIC_URL=https://${OC_DOMAIN:-cloud.brandis.eu}
+      - CLASSES_GATEWAY_ADDR=opencloud:9142
+
+      # Logging
+      - CLASSES_LOG_LEVEL=${LOG_LEVEL:-info}
+      - CLASSES_LOG_PRETTY=${LOG_PRETTY:-false}
+
+      # Share Einstellungen
+      - CLASSES_DEFAULT_SHARE_EXPIRATION=24
+    volumes:
+      # Datenbank persistieren
+      - classes-data:/app/data
+
+      # Optional: Zugriff auf OpenCloud Daten (für direkte Dateioperationen)
+      # - ${OC_DATA_DIR:-opencloud-data}:/opencloud-data:ro
+    labels:
+      - "traefik.enable=true"
+      - "traefik.http.routers.classes.entrypoints=https"
+      - "traefik.http.routers.classes.rule=Host(`${CLASSES_DOMAIN:-classes.brandis.eu}`)"
+      - "traefik.http.routers.classes.tls.certresolver=http"
+      - "traefik.http.services.classes.loadbalancer.server.port=9181"
+    logging:
+      driver: ${LOG_DRIVER:-local}
+    restart: always
+    depends_on:
+      - opencloud
+
+volumes:
+  classes-data:

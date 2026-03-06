@@ -1,0 +1,351 @@
+package svc
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/go-chi/render"
+	"github.com/google/uuid"
+
+	"github.com/opencloud-eu/opencloud-classes/pkg/reva"
+	"github.com/opencloud-eu/opencloud-classes/pkg/service/v0/db"
+)
+
+// PreviewRequest is the request body for previewing a class distribution.
+type PreviewRequest struct {
+	ResourcePath string `json:"resource_path"`
+}
+
+// PreviewResponse contains the preview information for a class distribution.
+type PreviewResponse struct {
+	ClassFile         string   `json:"class_file"`
+	Students          []string `json:"students"`
+	StudentCount      int      `json:"student_count"`
+	SuggestedTaskName string   `json:"suggested_task_name"`
+}
+
+// ShareWithClassRequest is the request body for sharing with a class.
+type ShareWithClassRequest struct {
+	ResourceID      string `json:"resource_id"`
+	ResourcePath    string `json:"resource_path"` // Alternative: direct path to folder
+	ExpirationHours int    `json:"expiration_hours,omitempty"`
+	Title           string `json:"title,omitempty"`
+}
+
+// ShareWithClassResponse is the response for sharing with a class.
+type ShareWithClassResponse struct {
+	ClassID      string              `json:"class_id"`
+	StudentCount int                 `json:"student_count"`
+	Shares       []*StudentShareInfo `json:"shares"`
+}
+
+// StudentShareInfo contains share information for a student.
+type StudentShareInfo struct {
+	StudentID  string `json:"student_id"`
+	ShareLink  string `json:"share_link"`
+	Password   string `json:"password,omitempty"`
+	FolderPath string `json:"folder_path"`
+	ExpiresAt  int64  `json:"expires_at"`
+}
+
+// Preview returns class file information and student list for the dialog.
+func (s *classesService) Preview(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	var req PreviewRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		s.logger.Error().Err(err).Msg("failed to decode preview request")
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "invalid request body"})
+		return
+	}
+
+	if req.ResourcePath == "" {
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "resource_path is required"})
+		return
+	}
+
+	// Find class file using storage abstraction
+	classFileName, err := reva.FindClassFile(ctx, s.storage, req.ResourcePath)
+	if err != nil {
+		s.logger.Error().Err(err).Str("path", req.ResourcePath).Msg("failed to find class file")
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": err.Error()})
+		return
+	}
+
+	// Read and parse class file
+	classFilePath := filepath.Join(req.ResourcePath, classFileName)
+	content, err := s.storage.ReadFile(ctx, classFilePath)
+	if err != nil {
+		s.logger.Error().Err(err).Str("path", classFilePath).Msg("failed to read class file")
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to read %s: %v", classFileName, err)})
+		return
+	}
+
+	students, err := reva.ParseClassFile(content)
+	if err != nil {
+		s.logger.Error().Err(err).Str("path", classFilePath).Msg("failed to parse class file")
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to parse %s: %v", classFileName, err)})
+		return
+	}
+
+	// Suggest task name from folder name
+	suggestedTaskName := filepath.Base(req.ResourcePath)
+
+	response := PreviewResponse{
+		ClassFile:         classFileName,
+		Students:          students,
+		StudentCount:      len(students),
+		SuggestedTaskName: suggestedTaskName,
+	}
+
+	render.Status(r, http.StatusOK)
+	render.JSON(w, r, response)
+}
+
+// ShareWithClass handles the "share with class" operation.
+func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	var req ShareWithClassRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		s.logger.Error().Err(err).Msg("failed to decode request")
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "invalid request body"})
+		return
+	}
+
+	// Validate request
+	if req.ResourcePath == "" && req.ResourceID == "" {
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "resource_path or resource_id is required"})
+		return
+	}
+
+	resourcePath := req.ResourcePath
+	if resourcePath == "" {
+		// TODO: Resolve resource_id to path using gateway
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "resource_path is required (resource_id resolution not yet implemented)"})
+		return
+	}
+
+	// Find class file using storage abstraction
+	classFileName, err := reva.FindClassFile(ctx, s.storage, resourcePath)
+	if err != nil {
+		s.logger.Error().Err(err).Str("path", resourcePath).Msg("failed to find class file")
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": err.Error()})
+		return
+	}
+
+	// Read and parse class file
+	classFilePath := filepath.Join(resourcePath, classFileName)
+	content, err := s.storage.ReadFile(ctx, classFilePath)
+	if err != nil {
+		s.logger.Error().Err(err).Str("path", classFilePath).Msg("failed to read class file")
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to read %s: %v", classFileName, err)})
+		return
+	}
+
+	students, err := reva.ParseClassFile(content)
+	if err != nil {
+		s.logger.Error().Err(err).Str("path", classFilePath).Msg("failed to parse class file")
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to parse %s: %v", classFileName, err)})
+		return
+	}
+
+	if len(students) == 0 {
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "Klassenliste ist leer oder enthält keine gültigen Kennungen"})
+		return
+	}
+
+	// Set expiration
+	expHours := req.ExpirationHours
+	if expHours <= 0 {
+		expHours = s.config.DefaultShareExpiration
+	}
+	expiresAt := time.Now().Add(time.Duration(expHours) * time.Hour)
+
+	// Generate class distribution ID
+	classID := uuid.New().String()
+
+	// Get title from request or use folder name
+	title := req.Title
+	if title == "" {
+		title = filepath.Base(resourcePath)
+	}
+
+	// Create distribution record
+	dist := &db.ClassDistribution{
+		ID:               classID,
+		SourceResourceID: req.ResourceID,
+		InstructorID:     "instructor", // TODO: Extract from auth
+		Title:            title,
+		CreatedAt:        time.Now(),
+	}
+	if err := s.store.CreateDistribution(ctx, dist); err != nil {
+		s.logger.Error().Err(err).Msg("failed to create distribution")
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{"error": "failed to create distribution"})
+		return
+	}
+
+	// Process each student
+	var shares []*StudentShareInfo
+	var sharesFileContent strings.Builder
+	sharesFileContent.WriteString(fmt.Sprintf("# Shares für: %s\n", title))
+	sharesFileContent.WriteString(fmt.Sprintf("# Erstellt: %s\n", time.Now().Format("2006-01-02 15:04:05")))
+	sharesFileContent.WriteString(fmt.Sprintf("# Gültig bis: %s\n\n", expiresAt.Format("2006-01-02 15:04:05")))
+
+	for _, studentID := range students {
+		share, err := s.createStudentShare(ctx, resourcePath, studentID, classID, expiresAt)
+		if err != nil {
+			s.logger.Error().Err(err).Str("student", studentID).Msg("failed to create share for student")
+			continue
+		}
+
+		shares = append(shares, share)
+
+		// Add to SHARES.md content
+		sharesFileContent.WriteString(fmt.Sprintf("%s: %s\n", studentID, share.ShareLink))
+	}
+
+	// Write SHARES.md using storage
+	sharesFilePath := filepath.Join(resourcePath, "SHARES.md")
+	if err := s.storage.WriteFile(ctx, sharesFilePath, []byte(sharesFileContent.String())); err != nil {
+		s.logger.Warn().Err(err).Str("path", sharesFilePath).Msg("failed to write SHARES.md")
+	}
+
+	response := ShareWithClassResponse{
+		ClassID:      classID,
+		StudentCount: len(shares),
+		Shares:       shares,
+	}
+
+	render.Status(r, http.StatusOK)
+	render.JSON(w, r, response)
+}
+
+// createStudentShare creates a share for a single student.
+func (s *classesService) createStudentShare(
+	ctx context.Context,
+	resourcePath string,
+	studentID string,
+	classID string,
+	expiresAt time.Time,
+) (*StudentShareInfo, error) {
+	// Create student subfolder
+	studentFolderPath := filepath.Join(resourcePath, studentID)
+	if err := s.storage.CreateDir(ctx, studentFolderPath); err != nil {
+		return nil, fmt.Errorf("failed to create student folder: %w", err)
+	}
+
+	// Copy contents (excluding CLASS.md and SHARES.md)
+	if err := reva.CopyFolderContents(ctx, s.storage, resourcePath, studentFolderPath); err != nil {
+		return nil, fmt.Errorf("failed to copy contents: %w", err)
+	}
+
+	// Create public share via storage (Reva or local mock)
+	shareInfo, err := s.storage.CreatePublicShare(ctx, studentFolderPath, expiresAt, "")
+	if err != nil {
+		return nil, fmt.Errorf("failed to create share: %w", err)
+	}
+
+	// Create student if not exists (with NULL password - admin must set it)
+	student, _ := s.store.GetStudent(ctx, studentID)
+	if student == nil {
+		// Create new student without password (admin must set it)
+		s.store.CreateStudent(ctx, studentID, "")
+	}
+
+	// Save share to database
+	share := &db.StudentShare{
+		ID:                  uuid.New().String(),
+		ClassDistributionID: classID,
+		StudentID:           studentID,
+		ShareToken:          shareInfo.Token,
+		ShareLink:           shareInfo.URL,
+		Password:            "", // No password needed, share link is secret
+		FolderPath:          studentFolderPath,
+		ExpiresAt:           expiresAt,
+		CreatedAt:           time.Now(),
+	}
+
+	if err := s.store.SaveShare(ctx, share); err != nil {
+		return nil, fmt.Errorf("failed to save share: %w", err)
+	}
+
+	return &StudentShareInfo{
+		StudentID:  studentID,
+		ShareLink:  shareInfo.URL,
+		FolderPath: studentFolderPath,
+		ExpiresAt:  expiresAt.Unix(),
+	}, nil
+}
+
+// GetClassShares returns all shares for a class distribution.
+func (s *classesService) GetClassShares(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	classID := chi.URLParam(r, "classId")
+
+	shares, err := s.store.GetDistributionShares(ctx, classID)
+	if err != nil {
+		s.logger.Error().Err(err).Str("classId", classID).Msg("failed to get shares")
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{"error": "failed to get shares"})
+		return
+	}
+
+	render.Status(r, http.StatusOK)
+	render.JSON(w, r, shares)
+}
+
+// RevokeClassShares revokes all shares for a class distribution.
+func (s *classesService) RevokeClassShares(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	classID := chi.URLParam(r, "classId")
+
+	if err := s.store.RevokeDistributionShares(ctx, classID); err != nil {
+		s.logger.Error().Err(err).Str("classId", classID).Msg("failed to revoke shares")
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{"error": "failed to revoke shares"})
+		return
+	}
+
+	render.Status(r, http.StatusOK)
+	render.JSON(w, r, map[string]string{"status": "revoked"})
+}
+
+// generatePassword generates a random password.
+func generatePassword(length int) string {
+	const charset = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789"
+	bytes := make([]byte, length)
+	rand.Read(bytes)
+	for i := range bytes {
+		bytes[i] = charset[bytes[i]%byte(len(charset))]
+	}
+	return string(bytes)
+}
+
+// generateToken generates a random token.
+func generateToken(length int) string {
+	bytes := make([]byte, length)
+	rand.Read(bytes)
+	return base64.URLEncoding.EncodeToString(bytes)[:length]
+}

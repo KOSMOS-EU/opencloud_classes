@@ -1,0 +1,65 @@
+version: "3.8"
+
+# Integration Test Setup
+#
+# Option 1: Standalone (lokales Dateisystem)
+#   docker-compose -f docker-compose.test.yml up classes
+#
+# Option 2: Mit Mock-Reva (CS3 API)
+#   docker-compose -f docker-compose.test.yml up
+#
+# Option 3: Mit echtem OpenCloud
+#   CLASSES_GATEWAY_ADDR=opencloud:9142 docker-compose -f docker-compose.test.yml up classes
+
+services:
+  mock-reva:
+    build: ./services/mock-reva
+    ports:
+      - "9142:9142"  # gRPC
+      - "9143:9143"  # HTTP (file transfer + shares)
+    environment:
+      - MOCK_REVA_GRPC_ADDR=0.0.0.0:9142
+      - MOCK_REVA_HTTP_ADDR=0.0.0.0:9143
+      - MOCK_REVA_BASE_URL=http://mock-reva:9143
+    profiles:
+      - with-reva
+
+  classes:
+    build: ./services/classes
+    ports:
+      - "9181:9181"
+    environment:
+      - CLASSES_PORTAL_JWT_SECRET=test-secret-for-integration
+      - CLASSES_ADMIN_TOKEN=test-admin-token
+      - CLASSES_PUBLIC_URL=http://localhost:9143
+      - CLASSES_ALLOWED_ORIGINS=  # Allow all in test
+      # Für Mock-Reva: CLASSES_GATEWAY_ADDR=mock-reva:9142
+      # Für Standalone: CLASSES_GATEWAY_ADDR= (leer)
+      - CLASSES_GATEWAY_ADDR=${CLASSES_GATEWAY_ADDR:-}
+      - CLASSES_GATEWAY_INSECURE=true
+    volumes:
+      - ./test-assignments:/data/assignments
+    depends_on:
+      mock-reva:
+        condition: service_started
+        required: false
+
+  # Convenience: Classes + Mock-Reva zusammen
+  classes-with-reva:
+    build: ./services/classes
+    ports:
+      - "9181:9181"
+    environment:
+      - CLASSES_PORTAL_JWT_SECRET=test-secret-for-integration
+      - CLASSES_ADMIN_TOKEN=test-admin-token
+      - CLASSES_GATEWAY_ADDR=mock-reva:9142
+      - CLASSES_GATEWAY_INSECURE=true
+      - CLASSES_PUBLIC_URL=http://localhost:9143
+      - CLASSES_ALLOWED_ORIGINS=
+    depends_on:
+      - mock-reva
+    profiles:
+      - with-reva
+
+volumes:
+  classes-data:

@@ -1,0 +1,19 @@
+# OpenCloud Web Extension: Share with Class
+#
+# Fügt einen "Share with Class" Eintrag zum Kontextmenü hinzu.
+# Voraussetzung: classes.yml Service muss auch laufen.
+#
+---
+services:
+  opencloud:
+    depends_on:
+      classes-extension-init:
+        condition: service_completed_successfully
+
+  classes-extension-init:
+    build:
+      context: /data/opencloud_classes/services/web-extension
+      dockerfile: Dockerfile
+    user: root
+    volumes:
+      - opencloud-apps:/apps

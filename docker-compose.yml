@@ -1,0 +1,54 @@
+version: "3.8"
+
+services:
+  # OpenCloud Classes Service
+  classes:
+    build:
+      context: ./services/classes
+      dockerfile: Dockerfile
+    container_name: opencloud-classes
+    ports:
+      - "9181:9181"  # HTTP API + Portal
+      - "9180:9180"  # Debug/Health
+    environment:
+      # Required
+      - CLASSES_PORTAL_JWT_SECRET=${CLASSES_PORTAL_JWT_SECRET:-change-me-in-production}
+
+      # OpenCloud connection (adjust to your OpenCloud deployment)
+      - CLASSES_PUBLIC_URL=${OPENCLOUD_URL:-https://localhost:9200}
+      - CLASSES_GATEWAY_ADDR=${OPENCLOUD_GATEWAY:-opencloud:9142}
+
+      # Optional overrides
+      - CLASSES_DEFAULT_SHARE_EXPIRATION=${CLASSES_SHARE_EXPIRATION:-24}
+      - CLASSES_LOG_LEVEL=${LOG_LEVEL:-info}
+      - CLASSES_LOG_PRETTY=true
+    volumes:
+      # Persist database
+      - classes-data:/app/data
+
+      # Optional: Mount a shared folder for assignment distribution
+      # - /path/to/assignments:/assignments:rw
+    networks:
+      - opencloud-net
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9180/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 10s
+    restart: unless-stopped
+    labels:
+      # Traefik labels (if using traefik as reverse proxy)
+      - "traefik.enable=true"
+      - "traefik.http.routers.classes.rule=Host(`classes.${DOMAIN:-opencloud.test}`)"
+      - "traefik.http.routers.classes.entrypoints=https"
+      - "traefik.http.routers.classes.tls.certresolver=http"
+      - "traefik.http.services.classes.loadbalancer.server.port=9181"
+
+volumes:
+  classes-data:
+
+networks:
+  opencloud-net:
+    external: true  # Connect to existing OpenCloud network
+    name: ${OPENCLOUD_NETWORK:-opencloud_opencloud-net}

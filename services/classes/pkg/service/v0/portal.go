@@ -1,0 +1,331 @@
+package svc
+
+import (
+	"context"
+	"encoding/json"
+	"net/http"
+	"strings"
+	"time"
+
+	"github.com/go-chi/render"
+	"github.com/golang-jwt/jwt/v5"
+	"golang.org/x/crypto/bcrypt"
+)
+
+// contextKey is a custom type for context keys.
+type contextKey string
+
+const (
+	ctxKeyStudentID contextKey = "studentID"
+)
+
+// PortalClaims defines the JWT claims for portal authentication.
+type PortalClaims struct {
+	StudentID string `json:"student_id"`
+	jwt.RegisteredClaims
+}
+
+// LoginRequest is the request body for login.
+type LoginRequest struct {
+	StudentID string `json:"student_id"`
+	Password  string `json:"password"`
+}
+
+// SetPasswordRequest is the request body for admin password setting.
+type SetPasswordRequest struct {
+	StudentID string `json:"student_id"`
+	Password  string `json:"password"`
+}
+
+// LoginResponse is the response for login.
+type LoginResponse struct {
+	Token     string `json:"token"`
+	ExpiresAt int64  `json:"expires_at"`
+}
+
+// PortalLogin handles student login.
+func (s *classesService) PortalLogin(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	var req LoginRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "invalid request body"})
+		return
+	}
+
+	if req.StudentID == "" || req.Password == "" {
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "student_id and password are required"})
+		return
+	}
+
+	// Validate credentials
+	student, err := s.store.ValidateStudent(ctx, req.StudentID, req.Password)
+	if err != nil {
+		s.logger.Debug().Err(err).Str("student", req.StudentID).Msg("login failed")
+		render.Status(r, http.StatusUnauthorized)
+		render.JSON(w, r, map[string]string{"error": "invalid credentials"})
+		return
+	}
+
+	// Generate JWT
+	expiresAt := time.Now().Add(time.Duration(s.config.Portal.SessionTTL) * time.Minute)
+	claims := PortalClaims{
+		StudentID: student.ID,
+		RegisteredClaims: jwt.RegisteredClaims{
+			ExpiresAt: jwt.NewNumericDate(expiresAt),
+			IssuedAt:  jwt.NewNumericDate(time.Now()),
+			Issuer:    "classes",
+		},
+	}
+
+	token := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
+	tokenString, err := token.SignedString([]byte(s.config.Portal.JWTSecret))
+	if err != nil {
+		s.logger.Error().Err(err).Msg("failed to sign token")
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{"error": "internal error"})
+		return
+	}
+
+	render.Status(r, http.StatusOK)
+	render.JSON(w, r, LoginResponse{
+		Token:     tokenString,
+		ExpiresAt: expiresAt.Unix(),
+	})
+}
+
+// PortalLogout handles student logout.
+func (s *classesService) PortalLogout(w http.ResponseWriter, r *http.Request) {
+	// JWT-based auth doesn't require server-side logout
+	// Client should simply discard the token
+	render.Status(r, http.StatusOK)
+	render.JSON(w, r, map[string]string{"status": "logged out"})
+}
+
+// GetAssignments returns the student's assignments.
+func (s *classesService) GetAssignments(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	studentID, ok := ctx.Value(ctxKeyStudentID).(string)
+	if !ok || studentID == "" {
+		render.Status(r, http.StatusUnauthorized)
+		render.JSON(w, r, map[string]string{"error": "unauthorized"})
+		return
+	}
+
+	assignments, err := s.store.GetStudentAssignments(ctx, studentID)
+	if err != nil {
+		s.logger.Error().Err(err).Str("student", studentID).Msg("failed to get assignments")
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{"error": "failed to get assignments"})
+		return
+	}
+
+	render.Status(r, http.StatusOK)
+	render.JSON(w, r, assignments)
+}
+
+// portalAuthMiddleware validates JWT tokens for portal routes.
+func (s *classesService) portalAuthMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		authHeader := r.Header.Get("Authorization")
+		if authHeader == "" {
+			render.Status(r, http.StatusUnauthorized)
+			render.JSON(w, r, map[string]string{"error": "missing authorization header"})
+			return
+		}
+
+		// Extract token from "Bearer <token>"
+		parts := strings.SplitN(authHeader, " ", 2)
+		if len(parts) != 2 || strings.ToLower(parts[0]) != "bearer" {
+			render.Status(r, http.StatusUnauthorized)
+			render.JSON(w, r, map[string]string{"error": "invalid authorization header"})
+			return
+		}
+
+		tokenString := parts[1]
+
+		// Parse and validate token
+		claims := &PortalClaims{}
+		token, err := jwt.ParseWithClaims(tokenString, claims, func(token *jwt.Token) (interface{}, error) {
+			if _, ok := token.Method.(*jwt.SigningMethodHMAC); !ok {
+				return nil, jwt.ErrSignatureInvalid
+			}
+			return []byte(s.config.Portal.JWTSecret), nil
+		})
+
+		if err != nil || !token.Valid {
+			s.logger.Debug().Err(err).Msg("invalid token")
+			render.Status(r, http.StatusUnauthorized)
+			render.JSON(w, r, map[string]string{"error": "invalid token"})
+			return
+		}
+
+		// Add student ID to context
+		ctx := context.WithValue(r.Context(), ctxKeyStudentID, claims.StudentID)
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// adminAuthMiddleware validates admin bearer token.
+func (s *classesService) adminAuthMiddleware(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if s.config.Admin.Token == "" {
+			s.logger.Warn().Msg("admin token not configured, rejecting request")
+			render.Status(r, http.StatusForbidden)
+			render.JSON(w, r, map[string]string{"error": "admin access not configured"})
+			return
+		}
+
+		authHeader := r.Header.Get("Authorization")
+		if authHeader == "" {
+			render.Status(r, http.StatusUnauthorized)
+			render.JSON(w, r, map[string]string{"error": "missing authorization header"})
+			return
+		}
+
+		// Extract token from "Bearer <token>"
+		parts := strings.SplitN(authHeader, " ", 2)
+		if len(parts) != 2 || strings.ToLower(parts[0]) != "bearer" {
+			render.Status(r, http.StatusUnauthorized)
+			render.JSON(w, r, map[string]string{"error": "invalid authorization header"})
+			return
+		}
+
+		if parts[1] != s.config.Admin.Token {
+			render.Status(r, http.StatusForbidden)
+			render.JSON(w, r, map[string]string{"error": "invalid admin token"})
+			return
+		}
+
+		next.ServeHTTP(w, r)
+	})
+}
+
+// AdminSetPassword sets or resets a student's password.
+func (s *classesService) AdminSetPassword(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	var req SetPasswordRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "invalid request body"})
+		return
+	}
+
+	if req.StudentID == "" || req.Password == "" {
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "student_id and password are required"})
+		return
+	}
+
+	// Check if student exists
+	student, err := s.store.GetStudent(ctx, req.StudentID)
+	if err != nil {
+		s.logger.Error().Err(err).Str("student", req.StudentID).Msg("failed to get student")
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{"error": "internal error"})
+		return
+	}
+
+	if student == nil {
+		render.Status(r, http.StatusNotFound)
+		render.JSON(w, r, map[string]string{"error": "student not found"})
+		return
+	}
+
+	// Hash the password
+	passwordHash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("failed to hash password")
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{"error": "internal error"})
+		return
+	}
+
+	// Update password
+	if err := s.store.UpdateStudentPassword(ctx, req.StudentID, string(passwordHash)); err != nil {
+		s.logger.Error().Err(err).Str("student", req.StudentID).Msg("failed to update password")
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{"error": "failed to update password"})
+		return
+	}
+
+	s.logger.Info().Str("student", req.StudentID).Msg("password updated by admin")
+
+	render.Status(r, http.StatusOK)
+	render.JSON(w, r, map[string]string{"status": "password updated"})
+}
+
+// AdminStudentInfo is the response for listing students (without password hash).
+type AdminStudentInfo struct {
+	ID          string `json:"id"`
+	HasPassword bool   `json:"has_password"`
+	CreatedAt   int64  `json:"created_at"`
+}
+
+// AdminDistributionInfo is the response for listing distributions with share count.
+type AdminDistributionInfo struct {
+	ID           string `json:"id"`
+	Title        string `json:"title"`
+	InstructorID string `json:"instructor_id"`
+	ShareCount   int    `json:"share_count"`
+	CreatedAt    int64  `json:"created_at"`
+}
+
+// AdminListStudents returns all students (for admin UI).
+func (s *classesService) AdminListStudents(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	students, err := s.store.ListAllStudents(ctx)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("failed to list students")
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{"error": "failed to list students"})
+		return
+	}
+
+	// Convert to response format (hide password hash)
+	var result []AdminStudentInfo
+	for _, student := range students {
+		result = append(result, AdminStudentInfo{
+			ID:          student.ID,
+			HasPassword: student.PasswordHash != "",
+			CreatedAt:   student.CreatedAt.Unix(),
+		})
+	}
+
+	render.Status(r, http.StatusOK)
+	render.JSON(w, r, result)
+}
+
+// AdminListDistributions returns all distributions with share counts.
+func (s *classesService) AdminListDistributions(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	distributions, err := s.store.ListAllDistributions(ctx)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("failed to list distributions")
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{"error": "failed to list distributions"})
+		return
+	}
+
+	// Get share counts for each distribution
+	var result []AdminDistributionInfo
+	for _, dist := range distributions {
+		shares, _ := s.store.GetDistributionShares(ctx, dist.ID)
+		result = append(result, AdminDistributionInfo{
+			ID:           dist.ID,
+			Title:        dist.Title,
+			InstructorID: dist.InstructorID,
+			ShareCount:   len(shares),
+			CreatedAt:    dist.CreatedAt.Unix(),
+		})
+	}
+
+	render.Status(r, http.StatusOK)
+	render.JSON(w, r, result)
+}

@@ -1,0 +1,32 @@
+# Standalone docker-compose for development/testing
+# Use: docker compose -f docker-compose.standalone.yml up
+
+version: "3.8"
+
+services:
+  classes:
+    build:
+      context: ./services/classes
+      dockerfile: Dockerfile
+    container_name: opencloud-classes
+    ports:
+      - "9181:9181"  # HTTP API + Portal
+      - "9180:9180"  # Debug/Health
+    environment:
+      - CLASSES_PORTAL_JWT_SECRET=dev-secret-key-not-for-production
+      - CLASSES_PUBLIC_URL=http://localhost:9181
+      - CLASSES_LOG_LEVEL=debug
+      - CLASSES_LOG_PRETTY=true
+    volumes:
+      - classes-data:/app/data
+      # Mount test assignments folder
+      - ./test-assignments:/assignments:rw
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://localhost:9180/healthz"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    restart: unless-stopped
+
+volumes:
+  classes-data:
