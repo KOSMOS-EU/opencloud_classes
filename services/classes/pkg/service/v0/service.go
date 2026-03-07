@@ -115,6 +115,11 @@ func NewService(opts ...Option) (Service, error) {
 				}
 			}
 		})
+
+		// Redirect root to portal
+		r.Get("/", func(w http.ResponseWriter, req *http.Request) {
+			http.Redirect(w, req, "/portal", http.StatusTemporaryRedirect)
+		})
 	})
 
 	return svc, nil
