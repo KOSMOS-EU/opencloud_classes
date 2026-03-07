@@ -27,6 +27,7 @@ type StudentShare struct {
 	StudentID           string    `json:"student_id"`
 	ShareToken          string    `json:"share_token"`
 	ShareLink           string    `json:"share_link"`
+	WebDAVLink          string    `json:"webdav_link"`
 	Password            string    `json:"password,omitempty"`
 	FolderPath          string    `json:"folder_path"`
 	ExpiresAt           time.Time `json:"expires_at"`
@@ -38,6 +39,7 @@ type Assignment struct {
 	ID             string    `json:"id"`
 	Title          string    `json:"title"`
 	ShareLink      string    `json:"share_link"`
+	WebDAVLink     string    `json:"webdav_link"`
 	CreatedAt      time.Time `json:"created_at"`
 	ExpiresAt      time.Time `json:"expires_at"`
 	InstructorName string    `json:"instructor_name,omitempty"`

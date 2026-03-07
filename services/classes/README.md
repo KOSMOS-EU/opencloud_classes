@@ -74,8 +74,11 @@ make run
 | `CLASSES_DEFAULT_SHARE_EXPIRATION` | Share expiration in hours | `24` |
 | `CLASSES_PASSWORD_LENGTH` | Generated password length | `12` |
 | `CLASSES_CORS_ORIGINS` | Allowed CORS origins (comma-separated) | `*` |
+| `CLASSES_ADMIN_GROUP` | OpenCloud group for admin access | (optional) |
 
 **Important:** `CLASSES_MACHINE_AUTH_KEY` must match `OC_MACHINE_AUTH_API_KEY` from your OpenCloud deployment. This key is used to exchange browser OIDC tokens for Reva JWT tokens when accessing files on behalf of the logged-in user.
+
+**Admin Group:** If `CLASSES_ADMIN_GROUP` is set (e.g., `classes`), users who are members of that OpenCloud group automatically have admin access. Create the group in OpenCloud under Settings > Groups and add teachers/admins to it.
 
 ### OpenCloud Configuration
 

@@ -7,6 +7,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/render"
 	"github.com/golang-jwt/jwt/v5"
 	"golang.org/x/crypto/bcrypt"
@@ -299,6 +300,35 @@ func (s *classesService) AdminListStudents(w http.ResponseWriter, r *http.Reques
 
 	render.Status(r, http.StatusOK)
 	render.JSON(w, r, result)
+}
+
+// AdminDeleteStudent deletes a student and all their shares.
+func (s *classesService) AdminDeleteStudent(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	studentID := chi.URLParam(r, "studentId")
+	if studentID == "" {
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "student_id is required"})
+		return
+	}
+
+	if err := s.store.DeleteStudent(ctx, studentID); err != nil {
+		s.logger.Error().Err(err).Str("student", studentID).Msg("failed to delete student")
+		if err.Error() == "student not found" {
+			render.Status(r, http.StatusNotFound)
+			render.JSON(w, r, map[string]string{"error": "student not found"})
+			return
+		}
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{"error": "failed to delete student"})
+		return
+	}
+
+	s.logger.Info().Str("student", studentID).Msg("student deleted by admin")
+
+	render.Status(r, http.StatusOK)
+	render.JSON(w, r, map[string]string{"status": "deleted"})
 }
 
 // AdminListDistributions returns all distributions with share counts.

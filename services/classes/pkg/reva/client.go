@@ -56,6 +56,9 @@ const OIDCTokenKey contextKey = "oidc-token"
 // UsernameKey is the context key for the authenticated username.
 const UsernameKey contextKey = "username"
 
+// IsAdminKey is the context key for admin flag.
+const IsAdminKey contextKey = "is-admin"
+
 // ContextWithUserToken returns a context with the Reva token set.
 func ContextWithUserToken(ctx context.Context, token string) context.Context {
 	return context.WithValue(ctx, UserTokenKey, token)
@@ -77,6 +80,19 @@ func GetUsername(ctx context.Context) string {
 		return username
 	}
 	return ""
+}
+
+// ContextWithIsAdmin returns a context with the admin flag set.
+func ContextWithIsAdmin(ctx context.Context, isAdmin bool) context.Context {
+	return context.WithValue(ctx, IsAdminKey, isAdmin)
+}
+
+// GetIsAdmin returns the admin flag from context.
+func GetIsAdmin(ctx context.Context) bool {
+	if isAdmin, ok := ctx.Value(IsAdminKey).(bool); ok {
+		return isAdmin
+	}
+	return false
 }
 
 // getOIDCToken returns the OIDC token from context.

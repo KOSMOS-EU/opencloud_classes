@@ -103,4 +103,5 @@ type Admin struct {
 type API struct {
 	AllowedOrigins string `yaml:"allowed_origins" env:"CLASSES_ALLOWED_ORIGINS" desc:"Comma-separated list of allowed IPs/CIDRs for internal API (e.g., 127.0.0.1,10.0.0.0/8). Empty = allow all."`
 	CORSOrigins    string `yaml:"cors_origins" env:"CLASSES_CORS_ORIGINS" desc:"Comma-separated list of allowed CORS origins for browser requests (e.g., https://cloud.brandis.eu). Empty = allow all."`
+	AdminGroup     string `yaml:"admin_group" env:"CLASSES_ADMIN_GROUP" desc:"OpenCloud group name whose members have admin access (e.g., 'classes'). Empty = use admin token only."`
 }

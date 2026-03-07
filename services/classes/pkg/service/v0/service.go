@@ -13,6 +13,7 @@ import (
 	"github.com/go-chi/render"
 	"github.com/rs/zerolog"
 
+	"github.com/opencloud-eu/opencloud-classes/pkg/auth"
 	"github.com/opencloud-eu/opencloud-classes/pkg/config"
 	"github.com/opencloud-eu/opencloud-classes/pkg/reva"
 	"github.com/opencloud-eu/opencloud-classes/pkg/service/v0/db"
@@ -77,6 +78,7 @@ func NewService(opts ...Option) (Service, error) {
 		r.Route("/admin", func(r chi.Router) {
 			r.Use(svc.adminAuthMiddleware)
 			r.Get("/students", svc.AdminListStudents)
+			r.Delete("/students/{studentId}", svc.AdminDeleteStudent)
 			r.Get("/distributions", svc.AdminListDistributions)
 			r.Post("/set-password", svc.AdminSetPassword)
 		})
@@ -232,14 +234,16 @@ func (s *classesService) getCORSOrigins() []string {
 }
 
 // userTokenMiddleware extracts the user token from Authorization header,
-// exchanges it for a Reva token, and adds both tokens to the request context.
+// exchanges it for a Reva token, checks group membership for admin access,
+// and adds all info to the request context.
 // - OIDC token: used for WebDAV requests through proxy
 // - Reva token: used for gRPC requests to gateway
+// - isAdmin: true if user is member of configured admin group
 func (s *classesService) userTokenMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		auth := r.Header.Get("Authorization")
-		if strings.HasPrefix(auth, "Bearer ") {
-			oidcToken := strings.TrimPrefix(auth, "Bearer ")
+		authHeader := r.Header.Get("Authorization")
+		if strings.HasPrefix(authHeader, "Bearer ") {
+			oidcToken := strings.TrimPrefix(authHeader, "Bearer ")
 
 			// Exchange OIDC token for Reva token
 			revaToken, username, err := s.storage.ExchangeOIDCToken(r.Context(), oidcToken)
@@ -256,6 +260,19 @@ func (s *classesService) userTokenMiddleware(next http.Handler) http.Handler {
 			ctx := reva.ContextWithUserToken(r.Context(), revaToken)
 			ctx = reva.ContextWithOIDCToken(ctx, oidcToken)
 			ctx = reva.ContextWithUsername(ctx, username)
+
+			// Check group membership for admin access
+			if s.config.API.AdminGroup != "" {
+				isAdmin, err := auth.CheckGroupMembership(ctx, oidcToken, s.config.PublicURL, s.config.API.AdminGroup)
+				if err != nil {
+					s.logger.Warn().Err(err).Str("group", s.config.API.AdminGroup).Msg("failed to check group membership")
+				}
+				ctx = reva.ContextWithIsAdmin(ctx, isAdmin)
+				if isAdmin {
+					s.logger.Info().Str("username", username).Str("group", s.config.API.AdminGroup).Msg("user is admin via group membership")
+				}
+			}
+
 			r = r.WithContext(ctx)
 		}
 		next.ServeHTTP(w, r)

@@ -1,0 +1,62 @@
+/* OpenCloud Theme Variables
+ * Extracted from OpenCloud Design System for consistent styling
+ */
+
+:root {
+  /* Primary */
+  --oc-role-primary: #00677f;
+  --oc-role-on-primary: #ffffff;
+  --oc-role-primary-hover: #005266;
+
+  /* Secondary / Chrome (Header) */
+  --oc-role-chrome: #20434f;
+  --oc-role-on-chrome: #ffffff;
+
+  /* Surface */
+  --oc-role-surface: #fbfcfe;
+  --oc-role-on-surface: #191c1d;
+  --oc-role-on-surface-variant: #40484c;
+  --oc-role-surface-container: #eceef0;
+  --oc-role-surface-container-low: #f3f4f6;
+
+  /* Outline */
+  --oc-role-outline: #70787c;
+  --oc-role-outline-variant: #bfc8cc;
+
+  /* Error */
+  --oc-role-error: #ba1a1a;
+  --oc-role-on-error: #ffffff;
+  --oc-role-error-hover: #a01616;
+
+  /* Success */
+  --oc-role-success: #2e7d32;
+  --oc-role-on-success: #ffffff;
+
+  /* Warning */
+  --oc-color-warning-bg: #fff3cd;
+  --oc-color-warning-text: #856404;
+
+  /* Success Background */
+  --oc-color-success-bg: #d4edda;
+  --oc-color-success-text: #155724;
+
+  /* Typography */
+  --oc-font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Oxygen, Ubuntu, sans-serif;
+
+  /* Spacing */
+  --oc-space-xs: 4px;
+  --oc-space-sm: 8px;
+  --oc-space-md: 16px;
+  --oc-space-lg: 24px;
+  --oc-space-xl: 32px;
+
+  /* Border Radius */
+  --oc-radius-sm: 4px;
+  --oc-radius-md: 8px;
+  --oc-radius-lg: 12px;
+
+  /* Shadows */
+  --oc-shadow-sm: 0 1px 3px rgba(0, 0, 0, 0.08);
+  --oc-shadow-md: 0 2px 8px rgba(0, 0, 0, 0.08);
+  --oc-shadow-lg: 0 4px 12px rgba(0, 0, 0, 0.12);
+}

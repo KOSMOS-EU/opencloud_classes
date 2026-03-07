@@ -11,6 +11,7 @@ type Store interface {
 	GetStudent(ctx context.Context, id string) (*Student, error)
 	ValidateStudent(ctx context.Context, id, password string) (*Student, error)
 	UpdateStudentPassword(ctx context.Context, id, passwordHash string) error
+	DeleteStudent(ctx context.Context, id string) error
 	ListAllStudents(ctx context.Context) ([]*Student, error)
 
 	// Distribution operations

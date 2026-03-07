@@ -54,6 +54,7 @@ func (s *SQLiteStore) migrate() error {
 		student_id TEXT NOT NULL,
 		share_token TEXT NOT NULL,
 		share_link TEXT NOT NULL,
+		webdav_link TEXT DEFAULT '',
 		password TEXT,
 		folder_path TEXT NOT NULL,
 		expires_at TIMESTAMP NOT NULL,
@@ -68,7 +69,14 @@ func (s *SQLiteStore) migrate() error {
 	`
 
 	_, err := s.db.Exec(schema)
-	return err
+	if err != nil {
+		return err
+	}
+
+	// Migration: Add webdav_link column if it doesn't exist (for existing databases)
+	_, _ = s.db.Exec("ALTER TABLE student_shares ADD COLUMN webdav_link TEXT DEFAULT ''")
+
+	return nil
 }
 
 // Close closes the database connection.
@@ -122,6 +130,37 @@ func (s *SQLiteStore) UpdateStudentPassword(ctx context.Context, id, passwordHas
 		"UPDATE students SET password_hash = ? WHERE id = ?",
 		passwordHash, id)
 	return err
+}
+
+// DeleteStudent deletes a student and all their shares.
+func (s *SQLiteStore) DeleteStudent(ctx context.Context, id string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	// Delete shares first (no FK constraint but good practice)
+	_, err = tx.ExecContext(ctx, "DELETE FROM student_shares WHERE student_id = ?", id)
+	if err != nil {
+		return err
+	}
+
+	// Delete student
+	result, err := tx.ExecContext(ctx, "DELETE FROM students WHERE id = ?", id)
+	if err != nil {
+		return err
+	}
+
+	rows, err := result.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if rows == 0 {
+		return errors.New("student not found")
+	}
+
+	return tx.Commit()
 }
 
 // CreateDistribution creates a new class distribution.
@@ -178,10 +217,10 @@ func (s *SQLiteStore) DeleteDistribution(ctx context.Context, id string) error {
 func (s *SQLiteStore) SaveShare(ctx context.Context, share *StudentShare) error {
 	_, err := s.db.ExecContext(ctx,
 		`INSERT INTO student_shares
-		(id, class_distribution_id, student_id, share_token, share_link, password, folder_path, expires_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+		(id, class_distribution_id, student_id, share_token, share_link, webdav_link, password, folder_path, expires_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 		share.ID, share.ClassDistributionID, share.StudentID, share.ShareToken,
-		share.ShareLink, share.Password, share.FolderPath, share.ExpiresAt)
+		share.ShareLink, share.WebDAVLink, share.Password, share.FolderPath, share.ExpiresAt)
 	return err
 }
 
@@ -203,14 +242,17 @@ func (s *SQLiteStore) GetShare(ctx context.Context, id string) (*StudentShare, e
 }
 
 // GetStudentAssignments retrieves all active assignments for a student.
+// Assignments expired more than 24 hours ago are hidden.
 func (s *SQLiteStore) GetStudentAssignments(ctx context.Context, studentID string) ([]*Assignment, error) {
+	// Show assignments that haven't expired or expired within the last 24 hours
+	cutoffTime := time.Now().Add(-24 * time.Hour)
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT ss.id, cd.title, ss.share_link, ss.created_at, ss.expires_at, cd.instructor_id
+		`SELECT ss.id, cd.title, ss.share_link, COALESCE(ss.webdav_link, ''), ss.created_at, ss.expires_at, cd.instructor_id
 		FROM student_shares ss
 		JOIN class_distributions cd ON ss.class_distribution_id = cd.id
 		WHERE ss.student_id = ? AND ss.expires_at > ?
 		ORDER BY ss.created_at DESC`,
-		studentID, time.Now())
+		studentID, cutoffTime)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +262,7 @@ func (s *SQLiteStore) GetStudentAssignments(ctx context.Context, studentID strin
 	for rows.Next() {
 		var a Assignment
 		var instructorID string
-		if err := rows.Scan(&a.ID, &a.Title, &a.ShareLink, &a.CreatedAt, &a.ExpiresAt, &instructorID); err != nil {
+		if err := rows.Scan(&a.ID, &a.Title, &a.ShareLink, &a.WebDAVLink, &a.CreatedAt, &a.ExpiresAt, &instructorID); err != nil {
 			return nil, err
 		}
 		a.InstructorName = instructorID // Could be resolved to actual name

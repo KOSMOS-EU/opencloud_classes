@@ -46,9 +46,12 @@
               </span>
             </td>
             <td>{{ formatDate(student.created_at) }}</td>
-            <td>
+            <td class="actions-cell">
               <button class="action-btn" @click="openPasswordModal(student.id)">
                 {{ student.has_password ? 'Reset Password' : 'Set Password' }}
+              </button>
+              <button class="action-btn delete-btn" @click="openDeleteModal(student.id)">
+                Delete
               </button>
             </td>
           </tr>
@@ -123,6 +126,29 @@
         </form>
       </div>
     </div>
+
+    <!-- Delete Confirmation Modal -->
+    <div v-if="deleteModal.show" class="modal-overlay" @click.self="closeDeleteModal">
+      <div class="modal">
+        <h2>Delete Student</h2>
+        <p>Are you sure you want to delete <strong>{{ deleteModal.studentId }}</strong>?</p>
+        <p class="warning-text">This will also delete all their shares and cannot be undone.</p>
+
+        <p v-if="deleteModal.error" class="error">{{ deleteModal.error }}</p>
+
+        <div class="modal-actions">
+          <button type="button" class="cancel-btn" @click="closeDeleteModal">Cancel</button>
+          <button
+            type="button"
+            class="delete-confirm-btn"
+            :disabled="deleteModal.loading"
+            @click="handleDeleteStudent"
+          >
+            {{ deleteModal.loading ? 'Deleting...' : 'Delete' }}
+          </button>
+        </div>
+      </div>
+    </div>
   </div>
 </template>
 
@@ -146,6 +172,13 @@ const passwordModal = reactive({
   loading: false,
   error: '',
   success: '',
+})
+
+const deleteModal = reactive({
+  show: false,
+  studentId: '',
+  loading: false,
+  error: '',
 })
 
 onMounted(async () => {
@@ -208,18 +241,42 @@ async function handleSetPassword() {
     passwordModal.loading = false
   }
 }
+
+function openDeleteModal(studentId: string) {
+  deleteModal.show = true
+  deleteModal.studentId = studentId
+  deleteModal.error = ''
+}
+
+function closeDeleteModal() {
+  deleteModal.show = false
+}
+
+async function handleDeleteStudent() {
+  deleteModal.error = ''
+  deleteModal.loading = true
+
+  try {
+    await admin.deleteStudent(deleteModal.studentId)
+    closeDeleteModal()
+  } catch (err: any) {
+    deleteModal.error = err.message || 'Failed to delete student'
+  } finally {
+    deleteModal.loading = false
+  }
+}
 </script>
 
 <style scoped>
 .admin-dashboard {
   min-height: 100vh;
-  background: #f5f5f5;
+  background: var(--oc-role-surface-container-low);
 }
 
 .header {
-  background: #1a1a2e;
-  color: white;
-  padding: 20px 40px;
+  background: var(--oc-role-chrome);
+  color: var(--oc-role-on-chrome);
+  padding: var(--oc-space-lg) 40px;
   display: flex;
   justify-content: space-between;
   align-items: center;
@@ -232,45 +289,45 @@ async function handleSetPassword() {
 
 .logout-btn {
   background: transparent;
-  border: 1px solid white;
-  color: white;
-  padding: 8px 16px;
-  border-radius: 4px;
+  border: 1px solid var(--oc-role-on-chrome);
+  color: var(--oc-role-on-chrome);
+  padding: var(--oc-space-sm) var(--oc-space-md);
+  border-radius: var(--oc-radius-sm);
   cursor: pointer;
   transition: all 0.2s;
 }
 
 .logout-btn:hover {
-  background: white;
-  color: #1a1a2e;
+  background: var(--oc-role-on-chrome);
+  color: var(--oc-role-chrome);
 }
 
 .tabs {
   display: flex;
   gap: 0;
-  background: white;
-  border-bottom: 1px solid #ddd;
+  background: var(--oc-role-surface);
+  border-bottom: 1px solid var(--oc-role-outline-variant);
   padding: 0 40px;
 }
 
 .tab {
   background: transparent;
   border: none;
-  padding: 16px 24px;
+  padding: var(--oc-space-md) var(--oc-space-lg);
   cursor: pointer;
   font-size: 16px;
-  color: #666;
+  color: var(--oc-role-on-surface-variant);
   border-bottom: 2px solid transparent;
   transition: all 0.2s;
 }
 
 .tab:hover {
-  color: #1a1a2e;
+  color: var(--oc-role-primary);
 }
 
 .tab.active {
-  color: #1a1a2e;
-  border-bottom-color: #1a1a2e;
+  color: var(--oc-role-primary);
+  border-bottom-color: var(--oc-role-primary);
 }
 
 .tab-content {
@@ -282,32 +339,32 @@ async function handleSetPassword() {
 .empty {
   text-align: center;
   padding: 40px;
-  color: #666;
+  color: var(--oc-role-on-surface-variant);
 }
 
 .error {
-  color: #dc3545;
+  color: var(--oc-role-error);
 }
 
 .data-table {
   width: 100%;
-  background: white;
-  border-radius: 8px;
+  background: var(--oc-role-surface);
+  border-radius: var(--oc-radius-md);
   border-collapse: collapse;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--oc-shadow-md);
 }
 
 .data-table th,
 .data-table td {
-  padding: 16px;
+  padding: var(--oc-space-md);
   text-align: left;
-  border-bottom: 1px solid #eee;
+  border-bottom: 1px solid var(--oc-role-surface-container);
 }
 
 .data-table th {
-  background: #f8f9fa;
+  background: var(--oc-role-surface-container-low);
   font-weight: 600;
-  color: #333;
+  color: var(--oc-role-on-surface);
 }
 
 .data-table tr:last-child td {
@@ -321,35 +378,63 @@ async function handleSetPassword() {
 
 .badge {
   display: inline-block;
-  padding: 4px 12px;
+  padding: var(--oc-space-xs) 12px;
   border-radius: 12px;
   font-size: 12px;
   font-weight: 500;
 }
 
 .badge-success {
-  background: #d4edda;
-  color: #155724;
+  background: var(--oc-color-success-bg);
+  color: var(--oc-color-success-text);
 }
 
 .badge-warning {
-  background: #fff3cd;
-  color: #856404;
+  background: var(--oc-color-warning-bg);
+  color: var(--oc-color-warning-text);
+}
+
+.actions-cell {
+  display: flex;
+  gap: var(--oc-space-sm);
 }
 
 .action-btn {
-  background: #007bff;
-  color: white;
+  background: var(--oc-role-primary);
+  color: var(--oc-role-on-primary);
   border: none;
-  padding: 8px 16px;
-  border-radius: 4px;
+  padding: var(--oc-space-sm) var(--oc-space-md);
+  border-radius: var(--oc-radius-sm);
   cursor: pointer;
   font-size: 14px;
   transition: background 0.2s;
 }
 
 .action-btn:hover {
-  background: #0056b3;
+  background: var(--oc-role-primary-hover);
+}
+
+.action-btn.delete-btn {
+  background: var(--oc-role-error);
+}
+
+.action-btn.delete-btn:hover {
+  background: var(--oc-role-error-hover);
+}
+
+.warning-text {
+  color: var(--oc-role-error);
+  font-size: 14px;
+}
+
+.delete-confirm-btn {
+  background: var(--oc-role-error);
+  border: none;
+  color: var(--oc-role-on-error);
+}
+
+.delete-confirm-btn:hover {
+  background: var(--oc-role-error-hover);
 }
 
 /* Modal Styles */
@@ -367,26 +452,26 @@ async function handleSetPassword() {
 }
 
 .modal {
-  background: white;
-  border-radius: 8px;
-  padding: 32px;
+  background: var(--oc-role-surface);
+  border-radius: var(--oc-radius-md);
+  padding: var(--oc-space-xl);
   width: 100%;
   max-width: 400px;
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.2);
 }
 
 .modal h2 {
-  margin: 0 0 8px 0;
-  color: #333;
+  margin: 0 0 var(--oc-space-sm) 0;
+  color: var(--oc-role-on-surface);
 }
 
 .modal p {
-  color: #666;
-  margin-bottom: 24px;
+  color: var(--oc-role-on-surface-variant);
+  margin-bottom: var(--oc-space-lg);
 }
 
 .form-group {
-  margin-bottom: 16px;
+  margin-bottom: var(--oc-space-md);
 }
 
 .form-group label {
@@ -394,72 +479,72 @@ async function handleSetPassword() {
   font-size: 14px;
   font-weight: 500;
   margin-bottom: 6px;
-  color: #333;
+  color: var(--oc-role-on-surface);
 }
 
 .form-group input {
   width: 100%;
   padding: 10px;
-  border: 1px solid #ddd;
-  border-radius: 4px;
+  border: 1px solid var(--oc-role-outline-variant);
+  border-radius: var(--oc-radius-sm);
   font-size: 14px;
 }
 
 .form-group input:focus {
   outline: none;
-  border-color: #007bff;
+  border-color: var(--oc-role-primary);
 }
 
 .modal .error {
-  color: #dc3545;
+  color: var(--oc-role-error);
   font-size: 14px;
-  margin-bottom: 16px;
+  margin-bottom: var(--oc-space-md);
   padding: 0;
 }
 
 .modal .success {
-  color: #28a745;
+  color: var(--oc-role-success);
   font-size: 14px;
-  margin-bottom: 16px;
+  margin-bottom: var(--oc-space-md);
 }
 
 .modal-actions {
   display: flex;
   gap: 12px;
   justify-content: flex-end;
-  margin-top: 24px;
+  margin-top: var(--oc-space-lg);
 }
 
 .modal-actions button {
   padding: 10px 20px;
-  border-radius: 4px;
+  border-radius: var(--oc-radius-sm);
   font-size: 14px;
   cursor: pointer;
   transition: all 0.2s;
 }
 
 .cancel-btn {
-  background: #f5f5f5;
-  border: 1px solid #ddd;
-  color: #666;
+  background: var(--oc-role-surface-container);
+  border: 1px solid var(--oc-role-outline-variant);
+  color: var(--oc-role-on-surface-variant);
 }
 
 .cancel-btn:hover {
-  background: #e5e5e5;
+  background: var(--oc-role-surface-container-low);
 }
 
 .modal-actions button:not(.cancel-btn) {
-  background: #007bff;
+  background: var(--oc-role-primary);
   border: none;
-  color: white;
+  color: var(--oc-role-on-primary);
 }
 
 .modal-actions button:not(.cancel-btn):hover {
-  background: #0056b3;
+  background: var(--oc-role-primary-hover);
 }
 
 .modal-actions button:disabled {
-  background: #ccc;
+  background: var(--oc-role-outline-variant);
   cursor: not-allowed;
 }
 </style>

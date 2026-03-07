@@ -65,13 +65,13 @@ async function handleLogin() {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 20px;
-  background: linear-gradient(135deg, #1a1a2e 0%, #16213e 100%);
+  padding: var(--oc-space-lg);
+  background: linear-gradient(135deg, var(--oc-role-chrome) 0%, #16213e 100%);
 }
 
 .login-box {
-  background: white;
-  border-radius: 8px;
+  background: var(--oc-role-surface);
+  border-radius: var(--oc-radius-md);
   box-shadow: 0 4px 20px rgba(0, 0, 0, 0.3);
   padding: 40px;
   width: 100%;
@@ -79,24 +79,24 @@ async function handleLogin() {
 }
 
 h1 {
-  color: #1a1a2e;
-  margin-bottom: 8px;
+  color: var(--oc-role-chrome);
+  margin-bottom: var(--oc-space-sm);
   text-align: center;
 }
 
 .subtitle {
-  color: #666;
+  color: var(--oc-role-on-surface-variant);
   text-align: center;
-  margin-bottom: 32px;
+  margin-bottom: var(--oc-space-xl);
 }
 
 .form-group {
-  margin-bottom: 20px;
+  margin-bottom: var(--oc-space-lg);
 }
 
 label {
   display: block;
-  color: #333;
+  color: var(--oc-role-on-surface);
   font-size: 14px;
   font-weight: 500;
   margin-bottom: 6px;
@@ -105,8 +105,8 @@ label {
 input {
   width: 100%;
   padding: 12px;
-  border: 1px solid #ddd;
-  border-radius: 4px;
+  border: 1px solid var(--oc-role-outline-variant);
+  border-radius: var(--oc-radius-sm);
   font-size: 16px;
   font-family: monospace;
   transition: border-color 0.2s;
@@ -114,20 +114,20 @@ input {
 
 input:focus {
   outline: none;
-  border-color: #1a1a2e;
+  border-color: var(--oc-role-chrome);
 }
 
 input:disabled {
-  background-color: #f5f5f5;
+  background-color: var(--oc-role-surface-container);
 }
 
 button {
   width: 100%;
   padding: 14px;
-  background-color: #1a1a2e;
-  color: white;
+  background-color: var(--oc-role-chrome);
+  color: var(--oc-role-on-chrome);
   border: none;
-  border-radius: 4px;
+  border-radius: var(--oc-radius-sm);
   font-size: 16px;
   font-weight: 500;
   cursor: pointer;
@@ -139,30 +139,30 @@ button:hover:not(:disabled) {
 }
 
 button:disabled {
-  background-color: #ccc;
+  background-color: var(--oc-role-outline-variant);
   cursor: not-allowed;
 }
 
 .error {
-  color: #dc3545;
+  color: var(--oc-role-error);
   font-size: 14px;
-  margin-bottom: 16px;
+  margin-bottom: var(--oc-space-md);
   text-align: center;
 }
 
 .back-link {
-  margin-top: 24px;
+  margin-top: var(--oc-space-lg);
   text-align: center;
 }
 
 .back-link a {
-  color: #666;
+  color: var(--oc-role-on-surface-variant);
   text-decoration: none;
   font-size: 14px;
 }
 
 .back-link a:hover {
-  color: #1a1a2e;
+  color: var(--oc-role-chrome);
   text-decoration: underline;
 }
 </style>

@@ -113,6 +113,18 @@ export const useAdminStore = defineStore('admin', () => {
     }
   }
 
+  async function deleteStudent(studentId: string): Promise<void> {
+    setAuthHeader()
+
+    try {
+      await adminApi.delete(`/admin/students/${encodeURIComponent(studentId)}`)
+      // Refresh student list
+      await fetchStudents()
+    } catch (err: any) {
+      throw new Error(err.response?.data?.error || 'Failed to delete student')
+    }
+  }
+
   // Initialize auth header if token exists
   if (token.value) {
     setAuthHeader()
@@ -130,5 +142,6 @@ export const useAdminStore = defineStore('admin', () => {
     fetchStudents,
     fetchDistributions,
     setPassword,
+    deleteStudent,
   }
 })

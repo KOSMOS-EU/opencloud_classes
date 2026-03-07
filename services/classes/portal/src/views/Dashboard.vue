@@ -84,7 +84,7 @@ onMounted(() => {
 <style scoped>
 .dashboard {
   min-height: 100vh;
-  padding: 20px;
+  padding: var(--oc-space-lg);
   max-width: 1200px;
   margin: 0 auto;
 }
@@ -93,74 +93,74 @@ header {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  margin-bottom: 32px;
-  padding-bottom: 16px;
-  border-bottom: 1px solid #eee;
+  margin-bottom: var(--oc-space-xl);
+  padding-bottom: var(--oc-space-md);
+  border-bottom: 1px solid var(--oc-role-outline-variant);
 }
 
 h1 {
-  color: #333;
+  color: var(--oc-role-on-surface);
   font-size: 28px;
 }
 
 .user-info {
   display: flex;
   align-items: center;
-  gap: 16px;
+  gap: var(--oc-space-md);
 }
 
 .user-info span {
-  color: #666;
+  color: var(--oc-role-on-surface-variant);
   font-size: 14px;
 }
 
 .logout-btn {
-  padding: 8px 16px;
+  padding: var(--oc-space-sm) var(--oc-space-md);
   background-color: transparent;
-  color: #666;
-  border: 1px solid #ddd;
-  border-radius: 4px;
+  color: var(--oc-role-on-surface-variant);
+  border: 1px solid var(--oc-role-outline-variant);
+  border-radius: var(--oc-radius-sm);
   font-size: 14px;
   cursor: pointer;
   transition: all 0.2s;
 }
 
 .logout-btn:hover {
-  background-color: #f5f5f5;
-  color: #333;
+  background-color: var(--oc-role-surface-container);
+  color: var(--oc-role-on-surface);
 }
 
 .loading,
 .error-state,
 .empty-state {
   text-align: center;
-  padding: 60px 20px;
-  color: #666;
+  padding: 60px var(--oc-space-lg);
+  color: var(--oc-role-on-surface-variant);
 }
 
 .error-state p {
-  color: #dc3545;
-  margin-bottom: 16px;
+  color: var(--oc-role-error);
+  margin-bottom: var(--oc-space-md);
 }
 
 .error-state button {
   padding: 10px 20px;
-  background-color: #007bff;
-  color: white;
+  background-color: var(--oc-role-primary);
+  color: var(--oc-role-on-primary);
   border: none;
-  border-radius: 4px;
+  border-radius: var(--oc-radius-sm);
   cursor: pointer;
 }
 
 .empty-state .hint {
   font-size: 14px;
-  color: #999;
-  margin-top: 8px;
+  color: var(--oc-role-outline);
+  margin-top: var(--oc-space-sm);
 }
 
 .assignment-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
-  gap: 20px;
+  gap: var(--oc-space-lg);
 }
 </style>

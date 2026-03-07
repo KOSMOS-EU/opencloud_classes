@@ -313,6 +313,7 @@ func (s *classesService) createStudentShare(
 		StudentID:           studentID,
 		ShareToken:          shareInfo.Token,
 		ShareLink:           shareInfo.URL,
+		WebDAVLink:          shareInfo.WebDAVURL,
 		Password:            password,
 		FolderPath:          studentFolderRef.Path,
 		ExpiresAt:           expiresAt,

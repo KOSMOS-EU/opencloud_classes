@@ -41,6 +41,10 @@
       <div class="form-group">
         <label for="expiration">Gültig für</label>
         <select id="expiration" v-model="formState.expirationHours">
+          <option :value="1">1 Stunde</option>
+          <option :value="2">2 Stunden</option>
+          <option :value="3">3 Stunden</option>
+          <option :value="5">5 Stunden</option>
           <option :value="24">1 Tag</option>
           <option :value="72">3 Tage</option>
           <option :value="168">1 Woche</option>

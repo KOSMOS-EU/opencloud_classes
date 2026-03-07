@@ -25,9 +25,14 @@
     </div>
 
     <div class="card-footer">
-      <a :href="assignment.share_link" target="_blank" class="open-btn">
-        Aufgabe öffnen
-      </a>
+      <div class="link-buttons">
+        <a :href="assignment.share_link" target="_blank" class="open-btn web-btn">
+          Web
+        </a>
+        <a v-if="assignment.webdav_link" :href="assignment.webdav_link" class="open-btn dav-btn">
+          DAV
+        </a>
+      </div>
     </div>
   </div>
 </template>
@@ -39,6 +44,7 @@ interface Assignment {
   id: string
   title: string
   share_link: string
+  webdav_link?: string
   created_at: string
   expires_at: string
   instructor_name?: string
@@ -69,48 +75,48 @@ function formatDate(dateStr: string): string {
 
 <style scoped>
 .assignment-card {
-  background: white;
-  border-radius: 8px;
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.08);
+  background: var(--oc-role-surface);
+  border-radius: var(--oc-radius-md);
+  box-shadow: var(--oc-shadow-md);
   overflow: hidden;
   transition: box-shadow 0.2s;
 }
 
 .assignment-card:hover {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.12);
+  box-shadow: var(--oc-shadow-lg);
 }
 
 .card-header {
-  padding: 16px 20px;
-  border-bottom: 1px solid #f0f0f0;
+  padding: var(--oc-space-md) var(--oc-space-lg);
+  border-bottom: 1px solid var(--oc-role-surface-container);
   display: flex;
   justify-content: space-between;
   align-items: center;
 }
 
 .card-header h3 {
-  color: #333;
+  color: var(--oc-role-on-surface);
   font-size: 18px;
   font-weight: 600;
   margin: 0;
 }
 
 .expiring-badge {
-  background-color: #fff3cd;
-  color: #856404;
-  padding: 4px 8px;
-  border-radius: 4px;
+  background-color: var(--oc-color-warning-bg);
+  color: var(--oc-color-warning-text);
+  padding: var(--oc-space-xs) var(--oc-space-sm);
+  border-radius: var(--oc-radius-sm);
   font-size: 12px;
   font-weight: 500;
 }
 
 .card-body {
-  padding: 16px 20px;
+  padding: var(--oc-space-md) var(--oc-space-lg);
 }
 
 .info-row {
   display: flex;
-  margin-bottom: 8px;
+  margin-bottom: var(--oc-space-sm);
 }
 
 .info-row:last-child {
@@ -118,40 +124,56 @@ function formatDate(dateStr: string): string {
 }
 
 .label {
-  color: #666;
+  color: var(--oc-role-on-surface-variant);
   font-size: 14px;
   width: 80px;
   flex-shrink: 0;
 }
 
 .value {
-  color: #333;
+  color: var(--oc-role-on-surface);
   font-size: 14px;
 }
 
 .text-warning {
-  color: #856404;
+  color: var(--oc-color-warning-text);
   font-weight: 500;
 }
 
 .card-footer {
-  padding: 16px 20px;
-  background-color: #f9f9f9;
+  padding: var(--oc-space-md) var(--oc-space-lg);
+  background-color: var(--oc-role-surface-container-low);
+}
+
+.link-buttons {
+  display: flex;
+  gap: var(--oc-space-sm);
 }
 
 .open-btn {
-  display: block;
+  flex: 1;
   text-align: center;
   padding: 12px;
-  background-color: #007bff;
-  color: white;
+  color: var(--oc-role-on-primary);
   text-decoration: none;
-  border-radius: 4px;
+  border-radius: var(--oc-radius-sm);
   font-weight: 500;
   transition: background-color 0.2s;
 }
 
-.open-btn:hover {
-  background-color: #0056b3;
+.web-btn {
+  background-color: var(--oc-role-primary);
+}
+
+.web-btn:hover {
+  background-color: var(--oc-role-primary-hover);
+}
+
+.dav-btn {
+  background-color: var(--oc-role-chrome);
+}
+
+.dav-btn:hover {
+  opacity: 0.9;
 }
 </style>
