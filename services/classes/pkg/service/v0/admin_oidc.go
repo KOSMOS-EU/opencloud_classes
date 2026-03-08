@@ -236,6 +236,113 @@ func (s *classesService) AdminLogout(w http.ResponseWriter, r *http.Request) {
 	http.Redirect(w, r, "/portal", http.StatusFound)
 }
 
+// AdminTokenLogin handles token-based admin authentication (fallback when OIDC not available).
+func (s *classesService) AdminTokenLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method == http.MethodGet {
+		s.renderTokenLoginForm(w, r, "")
+		return
+	}
+
+	// POST: validate token
+	token := r.FormValue("token")
+	if token == "" {
+		s.renderTokenLoginForm(w, r, "Token ist erforderlich")
+		return
+	}
+
+	// Check against configured admin token
+	if s.config.Admin.Token == "" {
+		s.renderTokenLoginForm(w, r, "Admin-Token nicht konfiguriert")
+		return
+	}
+
+	if token != s.config.Admin.Token {
+		s.logger.Warn().Msg("admin token login: invalid token")
+		s.renderTokenLoginForm(w, r, "Ungültiges Token")
+		return
+	}
+
+	// Create session for token-authenticated admin
+	session := AdminSession{
+		Username:    "admin",
+		Email:       "admin@local",
+		DisplayName: "Administrator (Token)",
+		Groups:      []string{"admin"},
+		OIDCToken:   "", // No OIDC token for token-based auth
+		CreatedAt:   time.Now(),
+		ExpiresAt:   time.Now().Add(adminSessionMaxAge),
+	}
+
+	sessionData, err := s.encryptSession(session)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("admin token login: failed to encrypt session")
+		s.renderTokenLoginForm(w, r, "Fehler beim Erstellen der Session")
+		return
+	}
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     adminSessionCookie,
+		Value:    sessionData,
+		Path:     "/",
+		MaxAge:   int(adminSessionMaxAge.Seconds()),
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
+	})
+
+	s.logger.Info().Msg("admin token login: successful")
+	http.Redirect(w, r, "/portal/admin/", http.StatusFound)
+}
+
+// renderTokenLoginForm renders the token login form.
+func (s *classesService) renderTokenLoginForm(w http.ResponseWriter, r *http.Request, errorMsg string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+
+	errorHTML := ""
+	if errorMsg != "" {
+		errorHTML = fmt.Sprintf(`<div class="error">%s</div>`, errorMsg)
+	}
+
+	html := fmt.Sprintf(`<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Login</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f3f4f6; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+        .login-card { background: #fbfcfe; padding: 40px; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); width: 100%%; max-width: 400px; }
+        .login-card h1 { color: #20434f; margin-bottom: 8px; font-size: 24px; }
+        .login-card p { color: #40484c; margin-bottom: 24px; }
+        .form-group { margin-bottom: 16px; }
+        .form-group label { display: block; font-size: 14px; font-weight: 500; margin-bottom: 6px; color: #191c1d; }
+        .form-group input { width: 100%%; padding: 12px; border: 1px solid #bfc8cc; border-radius: 4px; font-size: 14px; }
+        .form-group input:focus { outline: none; border-color: #00677f; }
+        .btn { width: 100%%; padding: 12px; background: #00677f; color: #fff; border: none; border-radius: 4px; font-size: 16px; cursor: pointer; transition: background 0.2s; }
+        .btn:hover { background: #005266; }
+        .error { background: #fef2f2; color: #ba1a1a; padding: 12px; border-radius: 4px; margin-bottom: 16px; font-size: 14px; }
+    </style>
+</head>
+<body>
+    <div class="login-card">
+        <h1>Admin Login</h1>
+        <p>Bitte Admin-Token eingeben</p>
+        %s
+        <form method="POST" action="/portal/admin/token-login">
+            <div class="form-group">
+                <label for="token">Admin-Token</label>
+                <input type="password" id="token" name="token" required placeholder="Token eingeben">
+            </div>
+            <button type="submit" class="btn">Anmelden</button>
+        </form>
+    </div>
+</body>
+</html>`, errorHTML)
+
+	w.Write([]byte(html))
+}
+
 // AdminDashboard renders the admin dashboard page.
 func (s *classesService) AdminDashboard(w http.ResponseWriter, r *http.Request) {
 	session := s.getAdminSession(r)
@@ -255,36 +362,47 @@ func (s *classesService) AdminDashboard(w http.ResponseWriter, r *http.Request) 
     <title>Classes Admin</title>
     <style>
         * { box-sizing: border-box; margin: 0; padding: 0; }
-        body { font-family: system-ui, -apple-system, sans-serif; background: #f5f5f5; min-height: 100vh; }
-        .header { background: #1976d2; color: white; padding: 1rem 2rem; display: flex; justify-content: space-between; align-items: center; }
-        .header h1 { font-size: 1.5rem; }
-        .user-info { display: flex; align-items: center; gap: 1rem; }
-        .user-info span { opacity: 0.9; }
-        .logout-btn { background: rgba(255,255,255,0.2); border: none; color: white; padding: 0.5rem 1rem; border-radius: 4px; cursor: pointer; }
-        .logout-btn:hover { background: rgba(255,255,255,0.3); }
-        .container { max-width: 1200px; margin: 2rem auto; padding: 0 1rem; }
-        .card { background: white; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); margin-bottom: 1rem; }
-        .card-header { padding: 1rem 1.5rem; border-bottom: 1px solid #eee; font-weight: 600; }
-        .card-body { padding: 1.5rem; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f3f4f6; color: #191c1d; min-height: 100vh; }
+        .header { background: #20434f; color: #fff; padding: 24px 40px; display: flex; justify-content: space-between; align-items: center; }
+        .header h1 { font-size: 24px; font-weight: 600; }
+        .user-info { display: flex; align-items: center; gap: 16px; }
+        .logout-btn { background: transparent; border: 1px solid #fff; color: #fff; padding: 8px 16px; border-radius: 4px; cursor: pointer; text-decoration: none; transition: all 0.2s; }
+        .logout-btn:hover { background: #fff; color: #20434f; }
+        .tabs { display: flex; background: #fbfcfe; border-bottom: 1px solid #bfc8cc; padding: 0 40px; }
+        .tab { background: transparent; border: none; padding: 16px 24px; cursor: pointer; font-size: 16px; color: #40484c; border-bottom: 2px solid transparent; transition: all 0.2s; }
+        .tab:hover { color: #00677f; }
+        .tab.active { color: #00677f; border-bottom-color: #00677f; }
+        .container { padding: 40px; }
+        .card { background: #fbfcfe; border-radius: 8px; box-shadow: 0 2px 8px rgba(0,0,0,0.08); }
+        .card-header { padding: 16px 24px; border-bottom: 1px solid #eceef0; font-weight: 600; color: #191c1d; }
+        .card-body { padding: 0; }
         table { width: 100%%; border-collapse: collapse; }
-        th, td { text-align: left; padding: 0.75rem; border-bottom: 1px solid #eee; }
-        th { background: #f9f9f9; font-weight: 600; }
-        .btn { padding: 0.5rem 1rem; border: none; border-radius: 4px; cursor: pointer; font-size: 0.875rem; }
-        .btn-danger { background: #d32f2f; color: white; }
-        .btn-danger:hover { background: #b71c1c; }
-        .btn-primary { background: #1976d2; color: white; }
-        .btn-primary:hover { background: #1565c0; }
-        .loading { color: #666; font-style: italic; }
-        .error { color: #d32f2f; }
-        .tabs { display: flex; gap: 0.5rem; margin-bottom: 1rem; }
-        .tab { padding: 0.75rem 1.5rem; background: #e0e0e0; border: none; border-radius: 4px 4px 0 0; cursor: pointer; }
-        .tab.active { background: white; }
-        .modal { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); align-items: center; justify-content: center; }
-        .modal.show { display: flex; }
-        .modal-content { background: white; padding: 2rem; border-radius: 8px; min-width: 400px; }
-        .form-group { margin-bottom: 1rem; }
-        .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; }
-        .form-group input { width: 100%%; padding: 0.5rem; border: 1px solid #ccc; border-radius: 4px; }
+        th, td { text-align: left; padding: 16px; border-bottom: 1px solid #eceef0; }
+        th { background: #f3f4f6; font-weight: 600; color: #191c1d; }
+        tr:last-child td { border-bottom: none; }
+        .btn { padding: 8px 16px; border: none; border-radius: 4px; cursor: pointer; font-size: 14px; transition: all 0.2s; }
+        .btn-primary { background: #00677f; color: #fff; }
+        .btn-primary:hover { background: #005266; }
+        .btn-danger { background: #ba1a1a; color: #fff; }
+        .btn-danger:hover { background: #a01616; }
+        .btn-cancel { background: #eceef0; border: 1px solid #bfc8cc; color: #40484c; }
+        .btn-cancel:hover { background: #e1e3e4; }
+        .loading, .empty { color: #40484c; padding: 40px; text-align: center; }
+        .error { color: #ba1a1a; }
+        .badge { display: inline-block; padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 500; }
+        .badge-success { background: #d4edda; color: #155724; }
+        .badge-warning { background: #fff3cd; color: #856404; }
+        .actions { display: flex; gap: 8px; }
+        .modal-overlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); align-items: center; justify-content: center; z-index: 1000; }
+        .modal-overlay.show { display: flex; }
+        .modal { background: #fbfcfe; border-radius: 8px; padding: 32px; width: 100%%; max-width: 400px; box-shadow: 0 4px 20px rgba(0,0,0,0.2); }
+        .modal h2 { margin: 0 0 8px 0; color: #191c1d; }
+        .modal p { color: #40484c; margin-bottom: 24px; }
+        .form-group { margin-bottom: 16px; }
+        .form-group label { display: block; font-size: 14px; font-weight: 500; margin-bottom: 6px; color: #191c1d; }
+        .form-group input { width: 100%%; padding: 10px; border: 1px solid #bfc8cc; border-radius: 4px; font-size: 14px; }
+        .form-group input:focus { outline: none; border-color: #00677f; }
+        .modal-actions { display: flex; gap: 12px; justify-content: flex-end; margin-top: 24px; }
     </style>
 </head>
 <body>
@@ -295,41 +413,36 @@ func (s *classesService) AdminDashboard(w http.ResponseWriter, r *http.Request) 
             <a href="/portal/admin/logout" class="logout-btn">Abmelden</a>
         </div>
     </div>
+    <div class="tabs">
+        <button class="tab active" onclick="showTab('students')">Schüler</button>
+        <button class="tab" onclick="showTab('distributions')">Verteilungen</button>
+    </div>
     <div class="container">
-        <div class="tabs">
-            <button class="tab active" onclick="showTab('students')">Schüler</button>
-            <button class="tab" onclick="showTab('distributions')">Verteilungen</button>
-        </div>
-
         <div id="students-tab" class="card">
-            <div class="card-header">Schüler</div>
             <div class="card-body">
                 <div id="students-list" class="loading">Laden...</div>
             </div>
         </div>
 
         <div id="distributions-tab" class="card" style="display:none;">
-            <div class="card-header">Verteilungen</div>
             <div class="card-body">
                 <div id="distributions-list" class="loading">Laden...</div>
             </div>
         </div>
     </div>
 
-    <div id="password-modal" class="modal">
-        <div class="modal-content">
-            <h3>Passwort setzen</h3>
+    <div id="password-modal" class="modal-overlay">
+        <div class="modal">
+            <h2>Passwort setzen</h2>
+            <p>Schüler: <strong id="pw-student-display"></strong></p>
             <form id="password-form">
-                <div class="form-group">
-                    <label>Schüler-ID</label>
-                    <input type="text" id="pw-student-id" readonly>
-                </div>
+                <input type="hidden" id="pw-student-id">
                 <div class="form-group">
                     <label>Neues Passwort</label>
-                    <input type="text" id="pw-password" required>
+                    <input type="password" id="pw-password" required minlength="6" placeholder="Mindestens 6 Zeichen">
                 </div>
-                <div style="display: flex; gap: 1rem; justify-content: flex-end;">
-                    <button type="button" class="btn" onclick="closeModal()">Abbrechen</button>
+                <div class="modal-actions">
+                    <button type="button" class="btn btn-cancel" onclick="closeModal()">Abbrechen</button>
                     <button type="submit" class="btn btn-primary">Speichern</button>
                 </div>
             </form>
@@ -344,7 +457,7 @@ func (s *classesService) AdminDashboard(w http.ResponseWriter, r *http.Request) 
                 const resp = await fetch(API_BASE + '/students');
                 if (!resp.ok) throw new Error('Fehler beim Laden');
                 const data = await resp.json();
-                renderStudents(data.students || []);
+                renderStudents(Array.isArray(data) ? data : []);
             } catch (e) {
                 document.getElementById('students-list').innerHTML = '<div class="error">' + e.message + '</div>';
             }
@@ -355,21 +468,29 @@ func (s *classesService) AdminDashboard(w http.ResponseWriter, r *http.Request) 
                 const resp = await fetch(API_BASE + '/distributions');
                 if (!resp.ok) throw new Error('Fehler beim Laden');
                 const data = await resp.json();
-                renderDistributions(data.distributions || []);
+                renderDistributions(Array.isArray(data) ? data : []);
             } catch (e) {
                 document.getElementById('distributions-list').innerHTML = '<div class="error">' + e.message + '</div>';
             }
         }
 
+        function formatDate(ts) {
+            if (!ts) return '-';
+            return new Date(ts * 1000).toLocaleString('de-DE', { year: 'numeric', month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit' });
+        }
+
         function renderStudents(students) {
             if (students.length === 0) {
-                document.getElementById('students-list').innerHTML = '<p>Keine Schüler vorhanden.</p>';
+                document.getElementById('students-list').innerHTML = '<div class="empty">Keine Schüler vorhanden.</div>';
                 return;
             }
-            let html = '<table><thead><tr><th>ID</th><th>Erstellt</th><th>Aktionen</th></tr></thead><tbody>';
+            let html = '<table><thead><tr><th>Schüler-ID</th><th>Passwort</th><th>Erstellt</th><th>Aktionen</th></tr></thead><tbody>';
             students.forEach(s => {
-                html += '<tr><td>' + s.id + '</td><td>' + new Date(s.created_at).toLocaleString('de-DE') + '</td>';
-                html += '<td><button class="btn btn-primary" onclick="showPasswordModal(\'' + s.id + '\')">Passwort</button> ';
+                const badge = s.has_password ? '<span class="badge badge-success">Ja</span>' : '<span class="badge badge-warning">Nein</span>';
+                html += '<tr><td style="font-family:monospace">' + s.id + '</td>';
+                html += '<td>' + badge + '</td>';
+                html += '<td>' + formatDate(s.created_at) + '</td>';
+                html += '<td class="actions"><button class="btn btn-primary" onclick="showPasswordModal(\'' + s.id + '\')">' + (s.has_password ? 'Zurücksetzen' : 'Setzen') + '</button>';
                 html += '<button class="btn btn-danger" onclick="deleteStudent(\'' + s.id + '\')">Löschen</button></td></tr>';
             });
             html += '</tbody></table>';
@@ -378,22 +499,22 @@ func (s *classesService) AdminDashboard(w http.ResponseWriter, r *http.Request) 
 
         function renderDistributions(distributions) {
             if (distributions.length === 0) {
-                document.getElementById('distributions-list').innerHTML = '<p>Keine Verteilungen vorhanden.</p>';
+                document.getElementById('distributions-list').innerHTML = '<div class="empty">Keine Verteilungen vorhanden.</div>';
                 return;
             }
-            let html = '<table><thead><tr><th>ID</th><th>Name</th><th>Klasse</th><th>Lehrer</th><th>Shares</th><th>Erstellt</th></tr></thead><tbody>';
+            let html = '<table><thead><tr><th>Titel</th><th>Lehrer</th><th>Shares</th><th>Erstellt</th></tr></thead><tbody>';
             distributions.forEach(d => {
-                html += '<tr><td>' + d.id.substring(0,8) + '...</td><td>' + (d.name || '-') + '</td>';
-                html += '<td>' + d.class_id + '</td><td>' + d.instructor_id + '</td>';
+                html += '<tr><td>' + (d.title || '(Ohne Titel)') + '</td>';
+                html += '<td>' + d.instructor_id + '</td>';
                 html += '<td>' + (d.share_count || 0) + '</td>';
-                html += '<td>' + new Date(d.created_at).toLocaleString('de-DE') + '</td></tr>';
+                html += '<td>' + formatDate(d.created_at) + '</td></tr>';
             });
             html += '</tbody></table>';
             document.getElementById('distributions-list').innerHTML = html;
         }
 
         async function deleteStudent(id) {
-            if (!confirm('Schüler "' + id + '" wirklich löschen?')) return;
+            if (!confirm('Schüler "' + id + '" wirklich löschen? Alle zugehörigen Shares werden ebenfalls gelöscht.')) return;
             try {
                 const resp = await fetch(API_BASE + '/students/' + encodeURIComponent(id), { method: 'DELETE' });
                 if (!resp.ok) throw new Error('Fehler beim Löschen');
@@ -405,6 +526,7 @@ func (s *classesService) AdminDashboard(w http.ResponseWriter, r *http.Request) 
 
         function showPasswordModal(id) {
             document.getElementById('pw-student-id').value = id;
+            document.getElementById('pw-student-display').textContent = id;
             document.getElementById('pw-password').value = '';
             document.getElementById('password-modal').classList.add('show');
         }
@@ -425,7 +547,7 @@ func (s *classesService) AdminDashboard(w http.ResponseWriter, r *http.Request) 
                 });
                 if (!resp.ok) throw new Error('Fehler beim Setzen des Passworts');
                 closeModal();
-                alert('Passwort gesetzt');
+                loadStudents();
             } catch (e) {
                 alert(e.message);
             }
@@ -507,11 +629,10 @@ func (s *classesService) adminSessionMiddleware(next http.Handler) http.Handler 
 					Path:   "/",
 					MaxAge: -1,
 				})
-				s.renderAdminError(w, r, "Zugriff verweigert", "Sie sind nicht mehr Mitglied der Admin-Gruppe")
+					s.renderAdminError(w, r, "Zugriff verweigert", "Sie sind nicht mehr Mitglied der Admin-Gruppe")
 				return
 			}
 		}
-		// Token-auth sessions (OIDCToken == "") are always allowed
 
 		next.ServeHTTP(w, r)
 	})
@@ -608,12 +729,6 @@ func (s *classesService) renderAdminError(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusForbidden)
 
-	// Show token login link if admin token is configured
-	tokenLoginLink := ""
-	if s.config.Admin.Token != "" {
-		tokenLoginLink = ` | <a href="/portal/admin/token-login">Mit Token anmelden</a>`
-	}
-
 	html := fmt.Sprintf(`<!DOCTYPE html>
 <html lang="de">
 <head>
@@ -633,131 +748,12 @@ func (s *classesService) renderAdminError(w http.ResponseWriter, r *http.Request
     <div class="error-box">
         <h1>%s</h1>
         <p>%s</p>
-        <p><a href="/portal/admin/login">Erneut anmelden</a>%s | <a href="/portal">Zurück zum Portal</a></p>
+        <p><a href="/portal/admin/login">Erneut anmelden</a> | <a href="/portal">Zurück zum Portal</a></p>
     </div>
 </body>
-</html>`, title, title, message, tokenLoginLink)
+</html>`, title, title, message)
 
 	w.Write([]byte(html))
-}
-
-// renderTokenLoginForm renders the token login form.
-func (s *classesService) renderTokenLoginForm(w http.ResponseWriter, r *http.Request, errorMsg string) {
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.Header().Set("Cache-Control", "no-store")
-
-	errorHTML := ""
-	if errorMsg != "" {
-		errorHTML = fmt.Sprintf(`<div class="error">%s</div>`, errorMsg)
-	}
-
-	oidcLink := ""
-	if s.config.OIDC.Issuer != "" && s.config.OIDC.ClientID != "" {
-		oidcLink = `<p style="margin-top: 1rem;"><a href="/portal/admin/login">Mit OpenCloud anmelden</a></p>`
-	}
-
-	html := fmt.Sprintf(`<!DOCTYPE html>
-<html lang="de">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Admin Login - Classes</title>
-    <style>
-        body { font-family: system-ui, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; background: #f5f5f5; }
-        .login-box { background: white; padding: 2rem; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); width: 100%%; max-width: 400px; }
-        h1 { margin-top: 0; color: #333; text-align: center; }
-        .form-group { margin-bottom: 1rem; }
-        .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; }
-        .form-group input { width: 100%%; padding: 0.75rem; border: 1px solid #ccc; border-radius: 4px; font-size: 1rem; box-sizing: border-box; }
-        .btn { width: 100%%; padding: 0.75rem; background: #1976d2; color: white; border: none; border-radius: 4px; font-size: 1rem; cursor: pointer; }
-        .btn:hover { background: #1565c0; }
-        .error { background: #ffebee; color: #c62828; padding: 0.75rem; border-radius: 4px; margin-bottom: 1rem; }
-        a { color: #1976d2; text-decoration: none; }
-        a:hover { text-decoration: underline; }
-        p { text-align: center; color: #666; }
-    </style>
-</head>
-<body>
-    <div class="login-box">
-        <h1>Classes Admin</h1>
-        %s
-        <form method="POST" action="/portal/admin/token-login">
-            <div class="form-group">
-                <label for="token">Admin-Token</label>
-                <input type="password" id="token" name="token" required placeholder="Admin-Token eingeben">
-            </div>
-            <button type="submit" class="btn">Anmelden</button>
-        </form>
-        %s
-        <p style="margin-top: 1rem;"><a href="/portal">Zurück zum Portal</a></p>
-    </div>
-</body>
-</html>`, errorHTML, oidcLink)
-
-	w.Write([]byte(html))
-}
-
-// AdminTokenLogin handles token-based admin authentication.
-func (s *classesService) AdminTokenLogin(w http.ResponseWriter, r *http.Request) {
-	if r.Method == "GET" {
-		s.renderTokenLoginForm(w, r, "")
-		return
-	}
-
-	// POST: validate token
-	if err := r.ParseForm(); err != nil {
-		s.renderTokenLoginForm(w, r, "Ungültige Anfrage")
-		return
-	}
-
-	token := r.FormValue("token")
-	if token == "" {
-		s.renderTokenLoginForm(w, r, "Token erforderlich")
-		return
-	}
-
-	// Check admin token
-	if s.config.Admin.Token == "" {
-		s.renderTokenLoginForm(w, r, "Token-Authentifizierung nicht konfiguriert")
-		return
-	}
-
-	if token != s.config.Admin.Token {
-		s.logger.Warn().Msg("admin token login: invalid token")
-		s.renderTokenLoginForm(w, r, "Ungültiges Token")
-		return
-	}
-
-	// Create session for token auth
-	session := AdminSession{
-		Username:    "admin",
-		Email:       "admin@token-auth",
-		DisplayName: "Administrator (Token)",
-		Groups:      []string{"token-auth"},
-		OIDCToken:   "", // No OIDC token for token auth
-		CreatedAt:   time.Now(),
-		ExpiresAt:   time.Now().Add(adminSessionMaxAge),
-	}
-
-	sessionData, err := s.encryptSession(session)
-	if err != nil {
-		s.logger.Error().Err(err).Msg("admin token login: failed to encrypt session")
-		s.renderTokenLoginForm(w, r, "Sitzung konnte nicht erstellt werden")
-		return
-	}
-
-	http.SetCookie(w, &http.Cookie{
-		Name:     adminSessionCookie,
-		Value:    sessionData,
-		Path:     "/",
-		MaxAge:   int(adminSessionMaxAge.Seconds()),
-		HttpOnly: true,
-		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
-	})
-
-	s.logger.Info().Msg("admin token login: access granted")
-	http.Redirect(w, r, "/portal/admin/", http.StatusFound)
 }
 
 // Encryption helpers

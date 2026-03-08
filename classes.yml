@@ -33,13 +33,16 @@ services:
       # CORS für Browser-Requests aus OpenCloud Web
       - CLASSES_CORS_ORIGINS=https://${OC_DOMAIN:-cloud.brandis.eu}
 
-      # Admin OIDC Authentication
+      # Admin Authentication
+      - CLASSES_ADMIN_TOKEN=${CLASSES_ADMIN_TOKEN}
+      - CLASSES_ADMIN_GROUP=Classes
+
+      # Admin OIDC Authentication (optional, with token fallback)
       - CLASSES_OIDC_ISSUER=https://${OC_DOMAIN:-cloud.brandis.eu}
       - CLASSES_OIDC_CLIENT_ID=classes
       - CLASSES_OIDC_CLIENT_SECRET=${CLASSES_OIDC_CLIENT_SECRET}
       - CLASSES_OIDC_REDIRECT_URL=https://${CLASSES_DOMAIN:-classes.brandis.eu}/portal/admin/callback
       - CLASSES_SESSION_SECRET=${CLASSES_SESSION_SECRET:-change-me}
-      - CLASSES_ADMIN_GROUP=Classes
 
       # Logging
       - CLASSES_LOG_LEVEL=${LOG_LEVEL:-info}
