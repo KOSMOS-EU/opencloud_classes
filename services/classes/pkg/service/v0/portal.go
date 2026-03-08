@@ -10,6 +10,7 @@ import (
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/render"
 	"github.com/golang-jwt/jwt/v5"
+	"github.com/nuTechnologies/opencloud_classes/pkg/auth"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -170,16 +171,26 @@ func (s *classesService) portalAuthMiddleware(next http.Handler) http.Handler {
 	})
 }
 
-// adminAuthMiddleware validates admin bearer token.
+// adminAuthMiddleware validates admin access via OIDC group membership with token fallback.
+// Priority: 1) OIDC group membership (if CLASSES_ADMIN_GROUP configured)
+//
+//	2) Admin token (if CLASSES_ADMIN_TOKEN configured)
 func (s *classesService) adminAuthMiddleware(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if s.config.Admin.Token == "" {
-			s.logger.Warn().Msg("admin token not configured, rejecting request")
+		ctx := r.Context()
+
+		// Check if any auth method is configured
+		hasAdminGroup := s.config.API.AdminGroup != ""
+		hasAdminToken := s.config.Admin.Token != ""
+
+		if !hasAdminGroup && !hasAdminToken {
+			s.logger.Warn().Msg("admin auth: no authentication method configured")
 			render.Status(r, http.StatusForbidden)
 			render.JSON(w, r, map[string]string{"error": "admin access not configured"})
 			return
 		}
 
+		// Extract Authorization header
 		authHeader := r.Header.Get("Authorization")
 		if authHeader == "" {
 			render.Status(r, http.StatusUnauthorized)
@@ -187,21 +198,51 @@ func (s *classesService) adminAuthMiddleware(next http.Handler) http.Handler {
 			return
 		}
 
-		// Extract token from "Bearer <token>"
+		// Extract bearer token
 		parts := strings.SplitN(authHeader, " ", 2)
 		if len(parts) != 2 || strings.ToLower(parts[0]) != "bearer" {
 			render.Status(r, http.StatusUnauthorized)
 			render.JSON(w, r, map[string]string{"error": "invalid authorization header"})
 			return
 		}
+		token := parts[1]
 
-		if parts[1] != s.config.Admin.Token {
-			render.Status(r, http.StatusForbidden)
-			render.JSON(w, r, map[string]string{"error": "invalid admin token"})
+		// Strategy 1: Try OIDC group membership (if configured)
+		if hasAdminGroup {
+			isAdmin, err := auth.CheckGroupMembership(ctx, token, s.config.PublicURL, s.config.API.AdminGroup)
+			if err != nil {
+				s.logger.Debug().Err(err).
+					Str("group", s.config.API.AdminGroup).
+					Msg("admin auth: group membership check failed")
+				// Fall through to token auth
+			} else if isAdmin {
+				s.logger.Info().
+					Str("group", s.config.API.AdminGroup).
+					Msg("admin auth: access granted via OIDC group membership")
+				next.ServeHTTP(w, r)
+				return
+			} else {
+				s.logger.Debug().
+					Str("group", s.config.API.AdminGroup).
+					Msg("admin auth: user not in admin group")
+				// Fall through to token auth
+			}
+		}
+
+		// Strategy 2: Fallback to admin token (if configured)
+		if hasAdminToken && token == s.config.Admin.Token {
+			s.logger.Info().Msg("admin auth: access granted via admin token")
+			next.ServeHTTP(w, r)
 			return
 		}
 
-		next.ServeHTTP(w, r)
+		// All authentication methods failed
+		s.logger.Warn().
+			Bool("admin_group_configured", hasAdminGroup).
+			Bool("admin_token_configured", hasAdminToken).
+			Msg("admin auth: access denied")
+		render.Status(r, http.StatusForbidden)
+		render.JSON(w, r, map[string]string{"error": "admin access denied"})
 	})
 }
 

@@ -10,10 +10,10 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/opencloud-eu/opencloud-classes/pkg/config"
-	"github.com/opencloud-eu/opencloud-classes/pkg/reva"
-	svc "github.com/opencloud-eu/opencloud-classes/pkg/service/v0"
-	"github.com/opencloud-eu/opencloud-classes/pkg/service/v0/db"
+	"github.com/nuTechnologies/opencloud_classes/pkg/config"
+	"github.com/nuTechnologies/opencloud_classes/pkg/reva"
+	svc "github.com/nuTechnologies/opencloud_classes/pkg/service/v0"
+	"github.com/nuTechnologies/opencloud_classes/pkg/service/v0/db"
 )
 
 // setupTestService creates a test service with in-memory storage and database.

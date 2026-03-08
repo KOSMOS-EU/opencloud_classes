@@ -15,8 +15,8 @@ import (
 	"github.com/go-chi/render"
 	"github.com/google/uuid"
 
-	"github.com/opencloud-eu/opencloud-classes/pkg/reva"
-	"github.com/opencloud-eu/opencloud-classes/pkg/service/v0/db"
+	"github.com/nuTechnologies/opencloud_classes/pkg/reva"
+	"github.com/nuTechnologies/opencloud_classes/pkg/service/v0/db"
 )
 
 // PreviewRequest is the request body for previewing a class distribution.

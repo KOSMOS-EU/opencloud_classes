@@ -1,7 +1,7 @@
 package defaults
 
 import (
-	"github.com/opencloud-eu/opencloud-classes/pkg/config"
+	"github.com/nuTechnologies/opencloud_classes/pkg/config"
 )
 
 // FullDefaultConfig returns a fully initialized default configuration.

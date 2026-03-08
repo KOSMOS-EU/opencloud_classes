@@ -5,7 +5,7 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/opencloud-eu/opencloud-classes/pkg/config"
+	"github.com/nuTechnologies/opencloud_classes/pkg/config"
 )
 
 // Server creates a new debug server.

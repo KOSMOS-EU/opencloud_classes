@@ -5,8 +5,8 @@ import (
 
 	"github.com/rs/zerolog"
 
-	"github.com/opencloud-eu/opencloud-classes/pkg/config"
-	svc "github.com/opencloud-eu/opencloud-classes/pkg/service/v0"
+	"github.com/nuTechnologies/opencloud_classes/pkg/config"
+	svc "github.com/nuTechnologies/opencloud_classes/pkg/service/v0"
 )
 
 // Server creates a new HTTP server.

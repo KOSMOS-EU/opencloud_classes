@@ -6,8 +6,8 @@ import (
 
 	"github.com/urfave/cli/v2"
 
-	"github.com/opencloud-eu/opencloud-classes/pkg/config"
-	"github.com/opencloud-eu/opencloud-classes/pkg/config/parser"
+	"github.com/nuTechnologies/opencloud_classes/pkg/config"
+	"github.com/nuTechnologies/opencloud_classes/pkg/config/parser"
 )
 
 // Health is the entrypoint for the health command.

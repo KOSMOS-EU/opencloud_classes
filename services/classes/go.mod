@@ -1,4 +1,4 @@
-module github.com/opencloud-eu/opencloud-classes
+module github.com/nuTechnologies/opencloud_classes
 
 go 1.23.0
 

@@ -6,8 +6,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/opencloud-eu/opencloud-classes/pkg/command"
-	"github.com/opencloud-eu/opencloud-classes/pkg/config/defaults"
+	"github.com/nuTechnologies/opencloud_classes/pkg/command"
+	"github.com/nuTechnologies/opencloud_classes/pkg/config/defaults"
 )
 
 // Build info - set via ldflags

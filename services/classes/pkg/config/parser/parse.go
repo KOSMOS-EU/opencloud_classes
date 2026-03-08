@@ -4,8 +4,8 @@ import (
 	"errors"
 	"os"
 
-	"github.com/opencloud-eu/opencloud-classes/pkg/config"
-	"github.com/opencloud-eu/opencloud-classes/pkg/config/defaults"
+	"github.com/nuTechnologies/opencloud_classes/pkg/config"
+	"github.com/nuTechnologies/opencloud_classes/pkg/config/defaults"
 )
 
 // ParseConfig loads configuration from environment variables.

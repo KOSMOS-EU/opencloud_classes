@@ -13,10 +13,10 @@ import (
 	"github.com/go-chi/render"
 	"github.com/rs/zerolog"
 
-	"github.com/opencloud-eu/opencloud-classes/pkg/auth"
-	"github.com/opencloud-eu/opencloud-classes/pkg/config"
-	"github.com/opencloud-eu/opencloud-classes/pkg/reva"
-	"github.com/opencloud-eu/opencloud-classes/pkg/service/v0/db"
+	"github.com/nuTechnologies/opencloud_classes/pkg/auth"
+	"github.com/nuTechnologies/opencloud_classes/pkg/config"
+	"github.com/nuTechnologies/opencloud_classes/pkg/reva"
+	"github.com/nuTechnologies/opencloud_classes/pkg/service/v0/db"
 )
 
 // Service defines the service handlers.

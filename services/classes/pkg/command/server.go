@@ -8,14 +8,14 @@ import (
 
 	"github.com/urfave/cli/v2"
 
-	"github.com/opencloud-eu/opencloud-classes/pkg/config"
-	"github.com/opencloud-eu/opencloud-classes/pkg/config/parser"
-	"github.com/opencloud-eu/opencloud-classes/pkg/logging"
-	"github.com/opencloud-eu/opencloud-classes/pkg/reva"
-	"github.com/opencloud-eu/opencloud-classes/pkg/server/debug"
-	httpserver "github.com/opencloud-eu/opencloud-classes/pkg/server/http"
-	"github.com/opencloud-eu/opencloud-classes/pkg/service/v0"
-	"github.com/opencloud-eu/opencloud-classes/pkg/service/v0/db"
+	"github.com/nuTechnologies/opencloud_classes/pkg/config"
+	"github.com/nuTechnologies/opencloud_classes/pkg/config/parser"
+	"github.com/nuTechnologies/opencloud_classes/pkg/logging"
+	"github.com/nuTechnologies/opencloud_classes/pkg/reva"
+	"github.com/nuTechnologies/opencloud_classes/pkg/server/debug"
+	httpserver "github.com/nuTechnologies/opencloud_classes/pkg/server/http"
+	"github.com/nuTechnologies/opencloud_classes/pkg/service/v0"
+	"github.com/nuTechnologies/opencloud_classes/pkg/service/v0/db"
 )
 
 // Server is the entry point for the server command.
