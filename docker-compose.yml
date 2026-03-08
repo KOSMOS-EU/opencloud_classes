@@ -3,9 +3,7 @@ version: "3.8"
 services:
   # OpenCloud Classes Service
   classes:
-    build:
-      context: ./services/classes
-      dockerfile: Dockerfile
+    image: docker.io/flash7777pods/opencloud_classes-classes:latest
     container_name: opencloud-classes
     ports:
       - "9181:9181"  # HTTP API + Portal

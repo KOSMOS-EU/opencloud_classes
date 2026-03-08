@@ -17,9 +17,7 @@
 ---
 services:
   classes:
-    build:
-      context: /data/opencloud_classes/services/classes
-      dockerfile: Dockerfile
+    image: docker.io/flash7777pods/opencloud_classes-classes:latest
     container_name: opencloud-classes
     networks:
       opencloud-net:
