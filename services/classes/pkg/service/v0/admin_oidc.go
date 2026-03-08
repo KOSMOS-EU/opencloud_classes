@@ -62,12 +62,11 @@ type GraphMeResponse struct {
 	} `json:"memberOf"`
 }
 
-// AdminLogin initiates the OIDC login flow for admin authentication.
+// AdminLogin initiates the OIDC login flow or shows token login form.
 func (s *classesService) AdminLogin(w http.ResponseWriter, r *http.Request) {
+	// If OIDC not configured, show token login form
 	if s.config.OIDC.Issuer == "" || s.config.OIDC.ClientID == "" {
-		s.logger.Error().Msg("admin OIDC: not configured")
-		render.Status(r, http.StatusServiceUnavailable)
-		render.JSON(w, r, map[string]string{"error": "OIDC not configured"})
+		s.renderTokenLoginForm(w, r, "")
 		return
 	}
 
@@ -494,22 +493,25 @@ func (s *classesService) adminSessionMiddleware(next http.Handler) http.Handler 
 			return
 		}
 
-		// Verify group membership is still valid (using stored OIDC token)
-		isAdmin, err := auth.CheckGroupMembership(r.Context(), session.OIDCToken, s.config.PublicURL, s.config.API.AdminGroup)
-		if err != nil {
-			s.logger.Debug().Err(err).Msg("admin session: group check failed, allowing cached session")
-			// Allow cached session if group check fails (e.g., network issue)
-		} else if !isAdmin {
-			s.logger.Warn().Str("user", session.Username).Msg("admin session: user no longer in admin group")
-			http.SetCookie(w, &http.Cookie{
-				Name:   adminSessionCookie,
-				Value:  "",
-				Path:   "/",
-				MaxAge: -1,
-			})
-			s.renderAdminError(w, r, "Zugriff verweigert", "Sie sind nicht mehr Mitglied der Admin-Gruppe")
-			return
+		// Verify group membership is still valid (only for OIDC sessions, not token-auth)
+		if session.OIDCToken != "" {
+			isAdmin, err := auth.CheckGroupMembership(r.Context(), session.OIDCToken, s.config.PublicURL, s.config.API.AdminGroup)
+			if err != nil {
+				s.logger.Debug().Err(err).Msg("admin session: group check failed, allowing cached session")
+				// Allow cached session if group check fails (e.g., network issue)
+			} else if !isAdmin {
+				s.logger.Warn().Str("user", session.Username).Msg("admin session: user no longer in admin group")
+				http.SetCookie(w, &http.Cookie{
+					Name:   adminSessionCookie,
+					Value:  "",
+					Path:   "/",
+					MaxAge: -1,
+				})
+				s.renderAdminError(w, r, "Zugriff verweigert", "Sie sind nicht mehr Mitglied der Admin-Gruppe")
+				return
+			}
 		}
+		// Token-auth sessions (OIDCToken == "") are always allowed
 
 		next.ServeHTTP(w, r)
 	})
@@ -606,6 +608,12 @@ func (s *classesService) renderAdminError(w http.ResponseWriter, r *http.Request
 	w.Header().Set("Cache-Control", "no-store")
 	w.WriteHeader(http.StatusForbidden)
 
+	// Show token login link if admin token is configured
+	tokenLoginLink := ""
+	if s.config.Admin.Token != "" {
+		tokenLoginLink = ` | <a href="/portal/admin/token-login">Mit Token anmelden</a>`
+	}
+
 	html := fmt.Sprintf(`<!DOCTYPE html>
 <html lang="de">
 <head>
@@ -625,12 +633,131 @@ func (s *classesService) renderAdminError(w http.ResponseWriter, r *http.Request
     <div class="error-box">
         <h1>%s</h1>
         <p>%s</p>
-        <p><a href="/portal/admin/login">Erneut anmelden</a> | <a href="/portal">Zurück zum Portal</a></p>
+        <p><a href="/portal/admin/login">Erneut anmelden</a>%s | <a href="/portal">Zurück zum Portal</a></p>
     </div>
 </body>
-</html>`, title, title, message)
+</html>`, title, title, message, tokenLoginLink)
 
 	w.Write([]byte(html))
+}
+
+// renderTokenLoginForm renders the token login form.
+func (s *classesService) renderTokenLoginForm(w http.ResponseWriter, r *http.Request, errorMsg string) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+
+	errorHTML := ""
+	if errorMsg != "" {
+		errorHTML = fmt.Sprintf(`<div class="error">%s</div>`, errorMsg)
+	}
+
+	oidcLink := ""
+	if s.config.OIDC.Issuer != "" && s.config.OIDC.ClientID != "" {
+		oidcLink = `<p style="margin-top: 1rem;"><a href="/portal/admin/login">Mit OpenCloud anmelden</a></p>`
+	}
+
+	html := fmt.Sprintf(`<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Admin Login - Classes</title>
+    <style>
+        body { font-family: system-ui, sans-serif; display: flex; justify-content: center; align-items: center; min-height: 100vh; margin: 0; background: #f5f5f5; }
+        .login-box { background: white; padding: 2rem; border-radius: 8px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); width: 100%%; max-width: 400px; }
+        h1 { margin-top: 0; color: #333; text-align: center; }
+        .form-group { margin-bottom: 1rem; }
+        .form-group label { display: block; margin-bottom: 0.5rem; font-weight: 500; }
+        .form-group input { width: 100%%; padding: 0.75rem; border: 1px solid #ccc; border-radius: 4px; font-size: 1rem; box-sizing: border-box; }
+        .btn { width: 100%%; padding: 0.75rem; background: #1976d2; color: white; border: none; border-radius: 4px; font-size: 1rem; cursor: pointer; }
+        .btn:hover { background: #1565c0; }
+        .error { background: #ffebee; color: #c62828; padding: 0.75rem; border-radius: 4px; margin-bottom: 1rem; }
+        a { color: #1976d2; text-decoration: none; }
+        a:hover { text-decoration: underline; }
+        p { text-align: center; color: #666; }
+    </style>
+</head>
+<body>
+    <div class="login-box">
+        <h1>Classes Admin</h1>
+        %s
+        <form method="POST" action="/portal/admin/token-login">
+            <div class="form-group">
+                <label for="token">Admin-Token</label>
+                <input type="password" id="token" name="token" required placeholder="Admin-Token eingeben">
+            </div>
+            <button type="submit" class="btn">Anmelden</button>
+        </form>
+        %s
+        <p style="margin-top: 1rem;"><a href="/portal">Zurück zum Portal</a></p>
+    </div>
+</body>
+</html>`, errorHTML, oidcLink)
+
+	w.Write([]byte(html))
+}
+
+// AdminTokenLogin handles token-based admin authentication.
+func (s *classesService) AdminTokenLogin(w http.ResponseWriter, r *http.Request) {
+	if r.Method == "GET" {
+		s.renderTokenLoginForm(w, r, "")
+		return
+	}
+
+	// POST: validate token
+	if err := r.ParseForm(); err != nil {
+		s.renderTokenLoginForm(w, r, "Ungültige Anfrage")
+		return
+	}
+
+	token := r.FormValue("token")
+	if token == "" {
+		s.renderTokenLoginForm(w, r, "Token erforderlich")
+		return
+	}
+
+	// Check admin token
+	if s.config.Admin.Token == "" {
+		s.renderTokenLoginForm(w, r, "Token-Authentifizierung nicht konfiguriert")
+		return
+	}
+
+	if token != s.config.Admin.Token {
+		s.logger.Warn().Msg("admin token login: invalid token")
+		s.renderTokenLoginForm(w, r, "Ungültiges Token")
+		return
+	}
+
+	// Create session for token auth
+	session := AdminSession{
+		Username:    "admin",
+		Email:       "admin@token-auth",
+		DisplayName: "Administrator (Token)",
+		Groups:      []string{"token-auth"},
+		OIDCToken:   "", // No OIDC token for token auth
+		CreatedAt:   time.Now(),
+		ExpiresAt:   time.Now().Add(adminSessionMaxAge),
+	}
+
+	sessionData, err := s.encryptSession(session)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("admin token login: failed to encrypt session")
+		s.renderTokenLoginForm(w, r, "Sitzung konnte nicht erstellt werden")
+		return
+	}
+
+	http.SetCookie(w, &http.Cookie{
+		Name:     adminSessionCookie,
+		Value:    sessionData,
+		Path:     "/",
+		MaxAge:   int(adminSessionMaxAge.Seconds()),
+		HttpOnly: true,
+		Secure:   true,
+		SameSite: http.SameSiteLaxMode,
+	})
+
+	s.logger.Info().Msg("admin token login: access granted")
+	http.Redirect(w, r, "/portal/admin/", http.StatusFound)
 }
 
 // Encryption helpers

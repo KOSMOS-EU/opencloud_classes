@@ -98,6 +98,8 @@ func NewService(opts ...Option) (Service, error) {
 				r.Get("/callback", svc.AdminCallback)
 				r.Get("/logout", svc.AdminLogout)
 				r.Get("/userinfo", svc.AdminUserInfo)
+				r.Get("/token-login", svc.AdminTokenLogin)
+				r.Post("/token-login", svc.AdminTokenLogin)
 
 				// Protected admin pages and API (requires OIDC session)
 				r.Group(func(r chi.Router) {
