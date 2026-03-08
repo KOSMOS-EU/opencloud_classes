@@ -49,6 +49,14 @@ func DefaultConfig() *config.Config {
 		Admin: config.Admin{
 			Token: "", // Must be set via environment for admin access
 		},
+		OIDC: config.OIDC{
+			// Must be set via environment for admin OIDC login
+			Issuer:        "",
+			ClientID:      "",
+			ClientSecret:  "",
+			RedirectURL:   "",
+			SessionSecret: "",
+		},
 		API: config.API{
 			AllowedOrigins: "", // Empty = allow all (for development)
 		},

@@ -62,6 +62,26 @@ func ParseConfig(cfg *config.Config) error {
 	if v := os.Getenv("CLASSES_SERVICE_ACCOUNT_SECRET"); v != "" {
 		cfg.ServiceAccount.Secret = v
 	}
+	if v := os.Getenv("CLASSES_ADMIN_GROUP"); v != "" {
+		cfg.API.AdminGroup = v
+	}
+
+	// OIDC configuration for admin authentication
+	if v := os.Getenv("CLASSES_OIDC_ISSUER"); v != "" {
+		cfg.OIDC.Issuer = v
+	}
+	if v := os.Getenv("CLASSES_OIDC_CLIENT_ID"); v != "" {
+		cfg.OIDC.ClientID = v
+	}
+	if v := os.Getenv("CLASSES_OIDC_CLIENT_SECRET"); v != "" {
+		cfg.OIDC.ClientSecret = v
+	}
+	if v := os.Getenv("CLASSES_OIDC_REDIRECT_URL"); v != "" {
+		cfg.OIDC.RedirectURL = v
+	}
+	if v := os.Getenv("CLASSES_SESSION_SECRET"); v != "" {
+		cfg.OIDC.SessionSecret = v
+	}
 
 	defaults.Sanitize(cfg)
 	return Validate(cfg)

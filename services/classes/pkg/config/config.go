@@ -30,6 +30,9 @@ type Config struct {
 	// Admin configuration
 	Admin Admin `yaml:"admin"`
 
+	// OIDC configuration for admin authentication
+	OIDC OIDC `yaml:"oidc"`
+
 	// API configuration
 	API API `yaml:"api"`
 
@@ -97,6 +100,15 @@ type Portal struct {
 // Admin defines the admin configuration.
 type Admin struct {
 	Token string `yaml:"token" env:"CLASSES_ADMIN_TOKEN" desc:"Bearer token for admin API authentication."`
+}
+
+// OIDC defines the OIDC configuration for admin authentication.
+type OIDC struct {
+	Issuer        string `yaml:"issuer" env:"CLASSES_OIDC_ISSUER" desc:"OIDC issuer URL (OpenCloud base URL)."`
+	ClientID      string `yaml:"client_id" env:"CLASSES_OIDC_CLIENT_ID" desc:"OIDC client ID."`
+	ClientSecret  string `yaml:"client_secret" env:"CLASSES_OIDC_CLIENT_SECRET" desc:"OIDC client secret."`
+	RedirectURL   string `yaml:"redirect_url" env:"CLASSES_OIDC_REDIRECT_URL" desc:"OIDC redirect URL (e.g., https://classes.example.com/portal/admin/callback)."`
+	SessionSecret string `yaml:"session_secret" env:"CLASSES_SESSION_SECRET" desc:"Secret for encrypting admin sessions (32+ chars)."`
 }
 
 // API defines the internal API configuration.

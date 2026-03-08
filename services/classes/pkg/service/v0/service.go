@@ -92,6 +92,28 @@ func NewService(opts ...Option) (Service, error) {
 				r.Get("/assignments", svc.GetAssignments)
 			})
 
+			// Admin OIDC authentication
+			r.Route("/admin", func(r chi.Router) {
+				r.Get("/login", svc.AdminLogin)
+				r.Get("/callback", svc.AdminCallback)
+				r.Get("/logout", svc.AdminLogout)
+				r.Get("/userinfo", svc.AdminUserInfo)
+
+				// Protected admin pages and API (requires OIDC session)
+				r.Group(func(r chi.Router) {
+					r.Use(svc.adminSessionMiddleware)
+
+					// Admin dashboard
+					r.Get("/", svc.AdminDashboard)
+
+					// Admin API
+					r.Get("/api/students", svc.AdminListStudents)
+					r.Delete("/api/students/{studentId}", svc.AdminDeleteStudent)
+					r.Get("/api/distributions", svc.AdminListDistributions)
+					r.Post("/api/set-password", svc.AdminSetPassword)
+				})
+			})
+
 			// Serve Vue.js static assets
 			if options.Config.Portal.Enabled && options.Config.Portal.AssetPath != "" {
 				if _, err := os.Stat(options.Config.Portal.AssetPath); err == nil {
