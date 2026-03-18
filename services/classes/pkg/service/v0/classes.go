@@ -27,19 +27,29 @@ type PreviewRequest struct {
 
 // PreviewResponse contains the preview information for a class distribution.
 type PreviewResponse struct {
-	ClassFile         string   `json:"class_file"`
-	Students          []string `json:"students"`
-	StudentCount      int      `json:"student_count"`
-	SuggestedTaskName string   `json:"suggested_task_name"`
+	ClassFile         string      `json:"class_file"`
+	Students          []string    `json:"students"`
+	StudentCount      int         `json:"student_count"`
+	SuggestedTaskName string      `json:"suggested_task_name"`
+	Quizzes           []QuizInput `json:"quizzes,omitempty"` // Detected quiz files
 }
 
 // ShareWithClassRequest is the request body for sharing with a class.
 type ShareWithClassRequest struct {
-	StorageID       string `json:"storage_id"`
-	ResourceID      string `json:"resource_id"`
-	ResourcePath    string `json:"resource_path"` // Alternative: direct path to folder
-	ExpirationHours int    `json:"expiration_hours,omitempty"`
-	Title           string `json:"title,omitempty"`
+	StorageID       string      `json:"storage_id"`
+	ResourceID      string      `json:"resource_id"`
+	ResourcePath    string      `json:"resource_path"` // Alternative: direct path to folder
+	ExpirationHours int         `json:"expiration_hours,omitempty"`
+	Title           string      `json:"title,omitempty"`
+	Quizzes         []QuizInput `json:"quizzes,omitempty"` // Quiz files detected by deployer
+}
+
+// QuizInput represents a quiz file detected by the deployer.
+type QuizInput struct {
+	File         string  `json:"file"`          // e.g. "fragen.quiz"
+	Type         string  `json:"type"`          // e.g. "multiple-choice"
+	Title        string  `json:"title"`         // Optional title from YAML
+	PassingScore float64 `json:"passing_score"` // Optional passing score
 }
 
 // ShareWithClassResponse is the response for sharing with a class.
@@ -110,15 +120,50 @@ func (s *classesService) Preview(w http.ResponseWriter, r *http.Request) {
 	// Suggest task name from folder name
 	suggestedTaskName := filepath.Base(req.ResourcePath)
 
+	// Detect quiz files in the folder
+	quizzes := s.detectQuizFiles(ctx, ref)
+
 	response := PreviewResponse{
 		ClassFile:         classFileName,
 		Students:          students,
 		StudentCount:      len(students),
 		SuggestedTaskName: suggestedTaskName,
+		Quizzes:           quizzes,
 	}
 
 	render.Status(r, http.StatusOK)
 	render.JSON(w, r, response)
+}
+
+// detectQuizFiles scans a folder for .quiz files.
+func (s *classesService) detectQuizFiles(ctx context.Context, ref reva.StorageRef) []QuizInput {
+	var quizzes []QuizInput
+
+	files, err := s.storage.ListDir(ctx, ref)
+	if err != nil {
+		s.logger.Warn().Err(err).Str("path", ref.Path).Msg("failed to list files for quiz detection")
+		return quizzes
+	}
+
+	for _, file := range files {
+		if file.IsDir {
+			continue
+		}
+		if strings.HasSuffix(strings.ToLower(file.Name), ".quiz") {
+			quiz := QuizInput{
+				File:  file.Name,
+				Type:  "multiple-choice", // Default type
+				Title: strings.TrimSuffix(file.Name, ".quiz"),
+			}
+
+			// TODO: Read .quiz file to extract type and title from YAML
+			// For now, use defaults
+
+			quizzes = append(quizzes, quiz)
+		}
+	}
+
+	return quizzes
 }
 
 // ShareWithClass handles the "share with class" operation.
@@ -256,6 +301,11 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 		s.logger.Warn().Err(err).Str("path", sharesFileRef.Path).Msg("failed to write SHARES.md")
 	}
 
+	// Create quiz activities for each quiz file and each student share
+	if len(req.Quizzes) > 0 {
+		s.createQuizActivities(ctx, classID, shares, req.Quizzes)
+	}
+
 	response := ShareWithClassResponse{
 		ClassID:      classID,
 		StudentCount: len(shares),
@@ -365,6 +415,74 @@ func (s *classesService) RevokeClassShares(w http.ResponseWriter, r *http.Reques
 
 	render.Status(r, http.StatusOK)
 	render.JSON(w, r, map[string]string{"status": "revoked"})
+}
+
+// createQuizActivities creates quiz activity records for each quiz file.
+// Each student gets their own quiz activity linked to their share.
+func (s *classesService) createQuizActivities(ctx context.Context, classID string, shares []*StudentShareInfo, quizzes []QuizInput) {
+	// Get all shares from the database to get the share IDs
+	dbShares, err := s.store.GetDistributionShares(ctx, classID)
+	if err != nil {
+		s.logger.Error().Err(err).Str("classId", classID).Msg("failed to get distribution shares for quiz creation")
+		return
+	}
+
+	// Map student IDs to share IDs
+	shareIDMap := make(map[string]string)
+	for _, share := range dbShares {
+		shareIDMap[share.StudentID] = share.ID
+	}
+
+	for _, quiz := range quizzes {
+		// Set defaults
+		quizType := quiz.Type
+		if quizType == "" {
+			quizType = "multiple-choice"
+		}
+
+		title := quiz.Title
+		if title == "" {
+			// Extract title from filename (remove .quiz extension)
+			title = strings.TrimSuffix(quiz.File, ".quiz")
+		}
+
+		passingScore := quiz.PassingScore
+		if passingScore <= 0 {
+			passingScore = 0.6
+		}
+
+		// Create a quiz activity for each student share
+		for _, shareInfo := range shares {
+			shareID, ok := shareIDMap[shareInfo.StudentID]
+			if !ok {
+				s.logger.Warn().Str("studentId", shareInfo.StudentID).Msg("share ID not found for student")
+				continue
+			}
+
+			quizActivity := &db.QuizActivity{
+				ID:                  uuid.New().String(),
+				ClassDistributionID: classID,
+				StudentShareID:      shareID,
+				QuizFile:            quiz.File,
+				QuizType:            quizType,
+				Title:               title,
+				PassingScore:        passingScore,
+			}
+
+			if err := s.store.CreateQuizActivity(ctx, quizActivity); err != nil {
+				s.logger.Error().Err(err).
+					Str("studentId", shareInfo.StudentID).
+					Str("quizFile", quiz.File).
+					Msg("failed to create quiz activity")
+			} else {
+				s.logger.Info().
+					Str("quizId", quizActivity.ID).
+					Str("studentId", shareInfo.StudentID).
+					Str("quizFile", quiz.File).
+					Msg("created quiz activity")
+			}
+		}
+	}
 }
 
 // generatePassword generates a random password that meets OpenCloud policy.

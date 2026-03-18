@@ -1,0 +1,25 @@
+type: self-rating
+title: "Selbsteinschätzung: Mechanik"
+passing_score: 0.0
+
+questions:
+  - id: s1
+    text: "Ich kann die drei Newton'schen Gesetze benennen und erklären."
+    scale: 5
+    labels:
+      1: "Stimmt gar nicht"
+      5: "Stimmt völlig"
+
+  - id: s2
+    text: "Ich kann Kraft, Masse und Beschleunigung in Formeln einsetzen."
+    scale: 5
+    labels:
+      1: "Stimmt gar nicht"
+      5: "Stimmt völlig"
+
+  - id: s3
+    text: "Ich verstehe den Unterschied zwischen Gewichtskraft und Masse."
+    scale: 5
+    labels:
+      1: "Stimmt gar nicht"
+      5: "Stimmt völlig"

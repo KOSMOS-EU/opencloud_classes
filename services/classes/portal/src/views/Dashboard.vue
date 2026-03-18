@@ -41,13 +41,21 @@ import { useAuthStore } from '@/stores/auth'
 import AssignmentCard from '@/components/AssignmentCard.vue'
 import api from '@/api/client'
 
+interface QuizInfo {
+  id: string
+  title: string
+  type: string
+}
+
 interface Assignment {
   id: string
   title: string
   share_link: string
+  webdav_link?: string
   created_at: string
   expires_at: string
   instructor_name?: string
+  quizzes?: QuizInfo[]
 }
 
 const router = useRouter()

@@ -1,0 +1,39 @@
+type: multiple-choice
+title: "Quiz: Mechanik Grundlagen"
+passing_score: 0.6
+
+questions:
+  - id: q1
+    text: "Was ist die SI-Einheit der Kraft?"
+    options:
+      - text: "Meter (m)"
+      - text: "Newton (N)"
+        correct: true
+      - text: "Kilogramm (kg)"
+      - text: "Joule (J)"
+
+  - id: q2
+    text: "Welches Newton'sche Gesetz beschreibt das Prinzip 'actio = reactio'?"
+    options:
+      - text: "1. Newton'sches Gesetz (Trägheitsgesetz)"
+      - text: "2. Newton'sches Gesetz (Aktionsprinzip)"
+      - text: "3. Newton'sches Gesetz (Reaktionsprinzip)"
+        correct: true
+
+  - id: q3
+    text: "Wie berechnet man die Kraft F?"
+    options:
+      - text: "F = m / a"
+      - text: "F = m * a"
+        correct: true
+      - text: "F = m + a"
+      - text: "F = a / m"
+
+  - id: q4
+    text: "Ein Auto beschleunigt von 0 auf 100 km/h. Was passiert mit der Trägheitskraft?"
+    options:
+      - text: "Sie wirkt in Fahrtrichtung"
+      - text: "Sie wirkt entgegen der Fahrtrichtung"
+        correct: true
+      - text: "Es gibt keine Trägheitskraft"
+      - text: "Sie wirkt nach oben"

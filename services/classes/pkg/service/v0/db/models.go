@@ -36,11 +36,77 @@ type StudentShare struct {
 
 // Assignment represents an assignment as seen by a student.
 type Assignment struct {
-	ID             string    `json:"id"`
-	Title          string    `json:"title"`
-	ShareLink      string    `json:"share_link"`
-	WebDAVLink     string    `json:"webdav_link"`
-	CreatedAt      time.Time `json:"created_at"`
-	ExpiresAt      time.Time `json:"expires_at"`
-	InstructorName string    `json:"instructor_name,omitempty"`
+	ID             string     `json:"id"`
+	Title          string     `json:"title"`
+	ShareLink      string     `json:"share_link"`
+	WebDAVLink     string     `json:"webdav_link"`
+	CreatedAt      time.Time  `json:"created_at"`
+	ExpiresAt      time.Time  `json:"expires_at"`
+	InstructorName string     `json:"instructor_name,omitempty"`
+	Quizzes        []QuizInfo `json:"quizzes,omitempty"`
+}
+
+// QuizInfo represents basic quiz information for display.
+type QuizInfo struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Type  string `json:"type"`
+}
+
+// QuizActivity represents an interactive quiz within a distribution.
+type QuizActivity struct {
+	ID                  string    `json:"id"`
+	ClassDistributionID string    `json:"class_distribution_id"`
+	StudentShareID      string    `json:"student_share_id"`
+	QuizFile            string    `json:"quiz_file"`
+	QuizType            string    `json:"quiz_type"`
+	Title               string    `json:"title"`
+	PassingScore        float64   `json:"passing_score"`
+	CreatedAt           time.Time `json:"created_at"`
+}
+
+// QuizResult represents a student's result on a quiz.
+type QuizResult struct {
+	ID             string     `json:"id"`
+	QuizActivityID string     `json:"quiz_activity_id"`
+	StudentID      string     `json:"student_id"`
+	ScoreScaled    *float64   `json:"score_scaled,omitempty"`
+	IsPassed       *bool      `json:"is_passed,omitempty"`
+	IsCompleted    bool       `json:"is_completed"`
+	AttemptCount   int        `json:"attempt_count"`
+	ResponseData   string     `json:"response_data,omitempty"`
+	FirstAttemptAt *time.Time `json:"first_attempt_at,omitempty"`
+	LastAttemptAt  *time.Time `json:"last_attempt_at,omitempty"`
+}
+
+// ProgressMatrix represents heatmap data for the admin dashboard.
+type ProgressMatrix struct {
+	Students   []StudentProgress   `json:"students"`
+	Quizzes    []QuizSummary       `json:"quizzes"`
+	Matrix     [][]ProgressCell    `json:"matrix"`
+}
+
+// StudentProgress represents a student's overall progress summary.
+type StudentProgress struct {
+	ID             string   `json:"id"`
+	TotalQuizzes   int      `json:"total_quizzes"`
+	CompletedCount int      `json:"completed_count"`
+	PassedCount    int      `json:"passed_count"`
+	AverageScore   *float64 `json:"average_score,omitempty"`
+}
+
+// QuizSummary represents a quiz in the progress matrix.
+type QuizSummary struct {
+	ID                string `json:"id"`
+	Title             string `json:"title"`
+	Type              string `json:"type"`
+	DistributionID    string `json:"distribution_id"`
+	DistributionTitle string `json:"distribution_title"`
+}
+
+// ProgressCell represents a single cell in the progress heatmap.
+type ProgressCell struct {
+	Status       string   `json:"status"` // "not_started", "in_progress", "completed", "passed", "failed"
+	Score        *float64 `json:"score,omitempty"`
+	AttemptCount int      `json:"attempt_count"`
 }

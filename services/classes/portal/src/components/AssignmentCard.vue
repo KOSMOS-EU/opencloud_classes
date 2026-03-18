@@ -33,12 +33,34 @@
           DAV
         </a>
       </div>
+
+      <!-- Quiz Links -->
+      <div v-if="assignment.quizzes && assignment.quizzes.length > 0" class="quiz-section">
+        <div class="quiz-header">Quizzes</div>
+        <div class="quiz-links">
+          <a
+            v-for="quiz in assignment.quizzes"
+            :key="quiz.id"
+            :href="`/portal/lti/launch/${quiz.id}`"
+            class="quiz-btn"
+          >
+            <span class="quiz-icon">📝</span>
+            {{ quiz.title }}
+          </a>
+        </div>
+      </div>
     </div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { computed } from 'vue'
+
+interface QuizInfo {
+  id: string
+  title: string
+  type: string
+}
 
 interface Assignment {
   id: string
@@ -48,6 +70,7 @@ interface Assignment {
   created_at: string
   expires_at: string
   instructor_name?: string
+  quizzes?: QuizInfo[]
 }
 
 const props = defineProps<{
@@ -175,5 +198,48 @@ function formatDate(dateStr: string): string {
 
 .dav-btn:hover {
   opacity: 0.9;
+}
+
+.quiz-section {
+  margin-top: var(--oc-space-md);
+  padding-top: var(--oc-space-md);
+  border-top: 1px solid var(--oc-role-outline-variant);
+}
+
+.quiz-header {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--oc-role-on-surface-variant);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  margin-bottom: var(--oc-space-sm);
+}
+
+.quiz-links {
+  display: flex;
+  flex-direction: column;
+  gap: var(--oc-space-xs);
+}
+
+.quiz-btn {
+  display: flex;
+  align-items: center;
+  gap: var(--oc-space-sm);
+  padding: var(--oc-space-sm) var(--oc-space-md);
+  background-color: var(--oc-role-secondary-container);
+  color: var(--oc-role-on-secondary-container);
+  text-decoration: none;
+  border-radius: var(--oc-radius-sm);
+  font-size: 14px;
+  transition: background-color 0.2s;
+}
+
+.quiz-btn:hover {
+  background-color: var(--oc-role-secondary);
+  color: var(--oc-role-on-secondary);
+}
+
+.quiz-icon {
+  font-size: 16px;
 }
 </style>

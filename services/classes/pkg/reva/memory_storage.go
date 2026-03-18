@@ -15,8 +15,8 @@ import (
 // Used for testing without touching the real filesystem.
 type MemoryStorage struct {
 	mu        sync.RWMutex
-	files     map[string][]byte    // path -> content
-	dirs      map[string]bool      // path -> exists
+	files     map[string][]byte // path -> content
+	dirs      map[string]bool   // path -> exists
 	shares    map[string]*ShareInfo
 	logger    zerolog.Logger
 	publicURL string
@@ -41,11 +41,11 @@ func (s *MemoryStorage) normalizePath(path string) string {
 	return path
 }
 
-func (s *MemoryStorage) ListDir(ctx context.Context, path string) ([]*FileInfo, error) {
+func (s *MemoryStorage) ListDir(ctx context.Context, ref StorageRef) ([]*FileInfo, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	path = s.normalizePath(path)
+	path := s.normalizePath(ref.Path)
 
 	// Check if directory exists
 	if !s.dirs[path] && path != "/" {
@@ -110,11 +110,11 @@ func (s *MemoryStorage) ListDir(ctx context.Context, path string) ([]*FileInfo, 
 	return files, nil
 }
 
-func (s *MemoryStorage) Stat(ctx context.Context, path string) (*FileInfo, error) {
+func (s *MemoryStorage) Stat(ctx context.Context, ref StorageRef) (*FileInfo, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	path = s.normalizePath(path)
+	path := s.normalizePath(ref.Path)
 
 	// Check if it's a file
 	if content, ok := s.files[path]; ok {
@@ -152,11 +152,11 @@ func (s *MemoryStorage) Stat(ctx context.Context, path string) (*FileInfo, error
 	return nil, nil
 }
 
-func (s *MemoryStorage) CreateDir(ctx context.Context, path string) error {
+func (s *MemoryStorage) CreateDir(ctx context.Context, ref StorageRef) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	path = s.normalizePath(path)
+	path := s.normalizePath(ref.Path)
 
 	// Create parent directories as well
 	parts := strings.Split(strings.Trim(path, "/"), "/")
@@ -169,11 +169,11 @@ func (s *MemoryStorage) CreateDir(ctx context.Context, path string) error {
 	return nil
 }
 
-func (s *MemoryStorage) ReadFile(ctx context.Context, path string) ([]byte, error) {
+func (s *MemoryStorage) ReadFile(ctx context.Context, ref StorageRef) ([]byte, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
 
-	path = s.normalizePath(path)
+	path := s.normalizePath(ref.Path)
 
 	content, ok := s.files[path]
 	if !ok {
@@ -182,11 +182,11 @@ func (s *MemoryStorage) ReadFile(ctx context.Context, path string) ([]byte, erro
 	return content, nil
 }
 
-func (s *MemoryStorage) WriteFile(ctx context.Context, path string, content []byte) error {
+func (s *MemoryStorage) WriteFile(ctx context.Context, ref StorageRef, content []byte) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	path = s.normalizePath(path)
+	path := s.normalizePath(ref.Path)
 
 	// Ensure parent directory exists
 	dir := filepath.Dir(path)
@@ -204,20 +204,20 @@ func (s *MemoryStorage) WriteFile(ctx context.Context, path string, content []by
 	return nil
 }
 
-func (s *MemoryStorage) CopyFile(ctx context.Context, src, dst string) error {
+func (s *MemoryStorage) CopyFile(ctx context.Context, src, dst StorageRef) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	src = s.normalizePath(src)
-	dst = s.normalizePath(dst)
+	srcPath := s.normalizePath(src.Path)
+	dstPath := s.normalizePath(dst.Path)
 
-	content, ok := s.files[src]
+	content, ok := s.files[srcPath]
 	if !ok {
-		return fmt.Errorf("open %s: no such file or directory", src)
+		return fmt.Errorf("open %s: no such file or directory", srcPath)
 	}
 
 	// Ensure parent directory of dst exists
-	dir := filepath.Dir(dst)
+	dir := filepath.Dir(dstPath)
 	if dir != "/" && !s.dirs[dir] {
 		parts := strings.Split(strings.Trim(dir, "/"), "/")
 		current := ""
@@ -227,15 +227,15 @@ func (s *MemoryStorage) CopyFile(ctx context.Context, src, dst string) error {
 		}
 	}
 
-	s.files[dst] = content
+	s.files[dstPath] = content
 	return nil
 }
 
-func (s *MemoryStorage) Delete(ctx context.Context, path string) error {
+func (s *MemoryStorage) Delete(ctx context.Context, ref StorageRef) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
-	path = s.normalizePath(path)
+	path := s.normalizePath(ref.Path)
 
 	// Delete file if exists
 	delete(s.files, path)
@@ -259,7 +259,7 @@ func (s *MemoryStorage) Delete(ctx context.Context, path string) error {
 	return nil
 }
 
-func (s *MemoryStorage) CreatePublicShare(ctx context.Context, path string, expiresAt time.Time, password string) (*ShareInfo, error) {
+func (s *MemoryStorage) CreatePublicShare(ctx context.Context, ref StorageRef, expiresAt time.Time, password string) (*ShareInfo, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
@@ -267,12 +267,17 @@ func (s *MemoryStorage) CreatePublicShare(ctx context.Context, path string, expi
 	share := &ShareInfo{
 		ID:        generateID(),
 		Token:     token,
-		Path:      path,
+		Path:      ref.Path,
 		URL:       fmt.Sprintf("%s/s/%s", s.publicURL, token),
 		ExpiresAt: expiresAt,
 	}
 	s.shares[share.ID] = share
 	return share, nil
+}
+
+func (s *MemoryStorage) ExchangeOIDCToken(ctx context.Context, oidcToken string) (string, string, error) {
+	// Memory storage doesn't need token exchange, return original token
+	return oidcToken, "test-user", nil
 }
 
 func (s *MemoryStorage) Close() error {

@@ -92,6 +92,19 @@ func NewService(opts ...Option) (Service, error) {
 				r.Get("/assignments", svc.GetAssignments)
 			})
 
+			// LTI endpoints for quiz integration
+			r.Route("/lti", func(r chi.Router) {
+				r.Use(svc.portalAuthMiddleware)
+				r.Get("/launch/{quizId}", svc.LTILaunch)
+				r.Post("/result", svc.LTIResult)
+			})
+
+			// Quiz renderer endpoints
+			r.Route("/quiz", func(r chi.Router) {
+				r.Get("/{quizType}/{quizId}", svc.RenderQuiz)
+				r.Post("/{quizId}/submit", svc.SubmitQuiz)
+			})
+
 			// Admin OIDC authentication
 			r.Route("/admin", func(r chi.Router) {
 				r.Get("/login", svc.AdminLogin)
@@ -113,6 +126,11 @@ func NewService(opts ...Option) (Service, error) {
 					r.Delete("/api/students/{studentId}", svc.AdminDeleteStudent)
 					r.Get("/api/distributions", svc.AdminListDistributions)
 					r.Post("/api/set-password", svc.AdminSetPassword)
+
+					// Progress/Heatmap API
+					r.Get("/api/progress", svc.AdminGetProgress)
+					r.Get("/api/progress/export", svc.AdminExportProgress)
+					r.Get("/api/quizzes", svc.AdminListQuizzes)
 				})
 			})
 

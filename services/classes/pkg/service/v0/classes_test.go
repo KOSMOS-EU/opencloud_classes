@@ -16,6 +16,11 @@ import (
 	"github.com/nuTechnologies/opencloud_classes/pkg/service/v0/db"
 )
 
+// ref creates a StorageRef from a path (helper for tests).
+func ref(path string) reva.StorageRef {
+	return reva.StorageRef{Path: path}
+}
+
 // setupTestService creates a test service with in-memory storage and database.
 func setupTestService(t *testing.T) (http.Handler, reva.Storage, func()) {
 	t.Helper()
@@ -71,7 +76,7 @@ func TestPreview_NoClassFile(t *testing.T) {
 	ctx := context.Background()
 
 	// Create empty folder
-	storage.CreateDir(ctx, "/test-folder")
+	storage.CreateDir(ctx, ref("/test-folder"))
 
 	// Call preview
 	body := `{"resource_path": "/test-folder"}`
@@ -101,9 +106,9 @@ func TestPreview_MultipleClassFiles(t *testing.T) {
 	ctx := context.Background()
 
 	// Create folder with multiple class files
-	storage.CreateDir(ctx, "/test-folder")
-	storage.WriteFile(ctx, "/test-folder/CLASS_4a.md", []byte("student1"))
-	storage.WriteFile(ctx, "/test-folder/CLASS_4b.md", []byte("student2"))
+	storage.CreateDir(ctx, ref("/test-folder"))
+	storage.WriteFile(ctx, ref("/test-folder/CLASS_4a.md"), []byte("student1"))
+	storage.WriteFile(ctx, ref("/test-folder/CLASS_4b.md"), []byte("student2"))
 
 	// Call preview
 	body := `{"resource_path": "/test-folder"}`
@@ -133,14 +138,14 @@ func TestPreview_Success(t *testing.T) {
 	ctx := context.Background()
 
 	// Create folder with class file
-	storage.CreateDir(ctx, "/Aufgabe_01_Mathe")
+	storage.CreateDir(ctx, ref("/Aufgabe_01_Mathe"))
 	classContent := `# Klasse 4b
 max.mustermann
 anna.schmidt    # Kommentar
 tom.klein
 # auskommentiert
 `
-	storage.WriteFile(ctx, "/Aufgabe_01_Mathe/CLASS_4b.md", []byte(classContent))
+	storage.WriteFile(ctx, ref("/Aufgabe_01_Mathe/CLASS_4b.md"), []byte(classContent))
 
 	// Call preview
 	body := `{"resource_path": "/Aufgabe_01_Mathe"}`
@@ -190,12 +195,12 @@ func TestShareWithClass_Success(t *testing.T) {
 	ctx := context.Background()
 
 	// Create folder with class file and assignment
-	storage.CreateDir(ctx, "/Aufgabe_01_Mathe")
+	storage.CreateDir(ctx, ref("/Aufgabe_01_Mathe"))
 	classContent := `max.mustermann
 anna.schmidt
 `
-	storage.WriteFile(ctx, "/Aufgabe_01_Mathe/CLASS_4b.md", []byte(classContent))
-	storage.WriteFile(ctx, "/Aufgabe_01_Mathe/Aufgabe.md", []byte("# Aufgabe 1\nBerechne 2+2"))
+	storage.WriteFile(ctx, ref("/Aufgabe_01_Mathe/CLASS_4b.md"), []byte(classContent))
+	storage.WriteFile(ctx, ref("/Aufgabe_01_Mathe/Aufgabe.md"), []byte("# Aufgabe 1\nBerechne 2+2"))
 
 	// Call share
 	body := `{
@@ -247,13 +252,13 @@ anna.schmidt
 
 	// Verify student folders were created
 	for _, share := range resp.Shares {
-		info, err := storage.Stat(ctx, share.FolderPath)
+		info, err := storage.Stat(ctx, ref(share.FolderPath))
 		if err != nil || info == nil {
 			t.Errorf("student folder not created: %s", share.FolderPath)
 		}
 
 		// Verify assignment was copied
-		content, err := storage.ReadFile(ctx, share.FolderPath+"/Aufgabe.md")
+		content, err := storage.ReadFile(ctx, ref(share.FolderPath+"/Aufgabe.md"))
 		if err != nil {
 			t.Errorf("assignment not copied to %s: %v", share.FolderPath, err)
 		}
@@ -263,7 +268,7 @@ anna.schmidt
 	}
 
 	// Verify SHARES.md was created
-	sharesContent, err := storage.ReadFile(ctx, "/Aufgabe_01_Mathe/SHARES.md")
+	sharesContent, err := storage.ReadFile(ctx, ref("/Aufgabe_01_Mathe/SHARES.md"))
 	if err != nil {
 		t.Errorf("SHARES.md not created: %v", err)
 	}
@@ -280,8 +285,8 @@ func TestShareWithClass_EmptyClassFile(t *testing.T) {
 	ctx := context.Background()
 
 	// Create folder with empty class file
-	storage.CreateDir(ctx, "/test-folder")
-	storage.WriteFile(ctx, "/test-folder/CLASS.md", []byte("# Only comments\n# No students"))
+	storage.CreateDir(ctx, ref("/test-folder"))
+	storage.WriteFile(ctx, ref("/test-folder/CLASS.md"), []byte("# Only comments\n# No students"))
 
 	// Call share
 	body := `{"resource_path": "/test-folder"}`
@@ -304,8 +309,8 @@ func TestKlasseDateiPattern(t *testing.T) {
 	ctx := context.Background()
 
 	// Create folder with German class file name
-	storage.CreateDir(ctx, "/test-folder")
-	storage.WriteFile(ctx, "/test-folder/Klasse_9a.md", []byte("student1"))
+	storage.CreateDir(ctx, ref("/test-folder"))
+	storage.WriteFile(ctx, ref("/test-folder/Klasse_9a.md"), []byte("student1"))
 
 	// Call preview
 	body := `{"resource_path": "/test-folder"}`

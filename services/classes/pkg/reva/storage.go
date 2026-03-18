@@ -218,7 +218,7 @@ func (s *RevaStorage) Close() error {
 
 // NewStorage creates the appropriate storage backend based on configuration.
 func NewStorage(cfg Config, logger zerolog.Logger) (Storage, error) {
-	if cfg.GatewayAddr == "" {
+	if cfg.GatewayAddr == "" || cfg.GatewayAddr == "local" || cfg.GatewayAddr == "disabled" {
 		logger.Info().Msg("no gateway configured, using local filesystem")
 		return NewLocalStorage(logger, cfg.BaseURL), nil
 	}

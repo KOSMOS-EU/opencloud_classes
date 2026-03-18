@@ -24,6 +24,19 @@
           {{ student }}
         </div>
       </div>
+
+      <!-- Quiz files detected -->
+      <div v-if="preview.quizzes && preview.quizzes.length > 0" class="info-row quiz-row">
+        <span class="label">Quizzes:</span>
+        <span class="value">{{ preview.quizzes.length }}</span>
+      </div>
+      <div v-if="preview.quizzes && preview.quizzes.length > 0" class="quiz-list">
+        <div v-for="quiz in preview.quizzes" :key="quiz.file" class="quiz-item">
+          <span class="quiz-icon">📝</span>
+          <span class="quiz-title">{{ quiz.title }}</span>
+          <span class="quiz-type">{{ quiz.type }}</span>
+        </div>
+      </div>
     </div>
 
     <!-- Form fields only - buttons handled by modal -->
@@ -59,11 +72,19 @@
 <script lang="ts">
 import { defineComponent, ref, PropType, watch } from 'vue'
 
+interface QuizInfo {
+  file: string
+  type: string
+  title: string
+  passing_score?: number
+}
+
 interface PreviewResponse {
   class_file: string
   students: string[]
   student_count: number
   suggested_task_name: string
+  quizzes?: QuizInfo[]
 }
 
 interface FormState {
@@ -197,5 +218,44 @@ export default defineComponent({
 .form-group select:focus {
   outline: none;
   opacity: 1;
+}
+
+.quiz-row {
+  margin-top: 8px;
+}
+
+.quiz-list {
+  margin-top: 8px;
+  border: 1px solid currentColor;
+  border-radius: 4px;
+  opacity: 0.9;
+}
+
+.quiz-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-bottom: 1px solid currentColor;
+  opacity: 0.9;
+}
+
+.quiz-item:last-child {
+  border-bottom: none;
+}
+
+.quiz-icon {
+  font-size: 16px;
+}
+
+.quiz-title {
+  flex: 1;
+  font-weight: 500;
+}
+
+.quiz-type {
+  font-size: 11px;
+  opacity: 0.7;
+  text-transform: uppercase;
 }
 </style>

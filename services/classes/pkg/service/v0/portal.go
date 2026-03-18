@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/render"
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/nuTechnologies/opencloud_classes/pkg/auth"
+	"github.com/nuTechnologies/opencloud_classes/pkg/service/v0/db"
 	"golang.org/x/crypto/bcrypt"
 )
 
@@ -106,7 +107,7 @@ func (s *classesService) PortalLogout(w http.ResponseWriter, r *http.Request) {
 	render.JSON(w, r, map[string]string{"status": "logged out"})
 }
 
-// GetAssignments returns the student's assignments.
+// GetAssignments returns the student's assignments with quiz information.
 func (s *classesService) GetAssignments(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -123,6 +124,23 @@ func (s *classesService) GetAssignments(w http.ResponseWriter, r *http.Request) 
 		render.Status(r, http.StatusInternalServerError)
 		render.JSON(w, r, map[string]string{"error": "failed to get assignments"})
 		return
+	}
+
+	// Enrich assignments with quiz information
+	for _, assignment := range assignments {
+		quizzes, err := s.store.GetQuizzesByShareID(ctx, assignment.ID)
+		if err != nil {
+			s.logger.Warn().Err(err).Str("shareId", assignment.ID).Msg("failed to get quizzes for share")
+			continue
+		}
+
+		for _, quiz := range quizzes {
+			assignment.Quizzes = append(assignment.Quizzes, db.QuizInfo{
+				ID:    quiz.ID,
+				Title: quiz.Title,
+				Type:  quiz.QuizType,
+			})
+		}
 	}
 
 	render.Status(r, http.StatusOK)

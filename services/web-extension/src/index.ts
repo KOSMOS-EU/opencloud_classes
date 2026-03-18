@@ -15,11 +15,19 @@ import ShareWithClassModal from './components/ShareWithClassModal.vue'
 
 const applicationId = 'classes'
 
+interface QuizInfo {
+  file: string
+  type: string
+  title: string
+  passing_score?: number
+}
+
 interface PreviewResponse {
   class_file: string
   students: string[]
   student_count: number
   suggested_task_name: string
+  quizzes?: QuizInfo[]
 }
 
 export default defineWebApplication({
@@ -59,7 +67,7 @@ export default defineWebApplication({
       return response.json()
     }
 
-    const createShares = async (storageId: string, resourcePath: string, title: string, expirationHours: number) => {
+    const createShares = async (storageId: string, resourcePath: string, title: string, expirationHours: number, quizzes?: QuizInfo[]) => {
       let response: Response
       try {
         response = await fetch(`${classesApiUrl}/share`, {
@@ -68,7 +76,13 @@ export default defineWebApplication({
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${authStore.accessToken}`
           },
-          body: JSON.stringify({ storage_id: storageId, resource_path: resourcePath, title, expiration_hours: expirationHours })
+          body: JSON.stringify({
+            storage_id: storageId,
+            resource_path: resourcePath,
+            title,
+            expiration_hours: expirationHours,
+            quizzes: quizzes || []
+          })
         })
       } catch (e: any) {
         throw new Error(`Netzwerkfehler: ${e.message || 'Server nicht erreichbar'}`)
@@ -110,10 +124,14 @@ export default defineWebApplication({
           confirmText: 'Verteilen',
           onConfirm: async () => {
             try {
-              const result = await createShares(storageId, resourcePath, formState.taskName, formState.expirationHours)
+              const result = await createShares(storageId, resourcePath, formState.taskName, formState.expirationHours, preview.quizzes)
+              let desc = `${result.student_count} Schüler können jetzt auf ihre Ordner zugreifen`
+              if (preview.quizzes && preview.quizzes.length > 0) {
+                desc += ` (${preview.quizzes.length} Quiz${preview.quizzes.length > 1 ? 'zes' : ''} verknüpft)`
+              }
               showMessage({
                 title: 'Erfolgreich verteilt',
-                desc: `${result.student_count} Schüler können jetzt auf ihre Ordner zugreifen`
+                desc
               })
             } catch (error: any) {
               showErrorMessage({
