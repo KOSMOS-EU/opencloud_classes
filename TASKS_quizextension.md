@@ -129,15 +129,21 @@
   - [x] T17.2 Progress-Tracking (TestE2E_MultipleStudentsProgress):
     - 3 Schüler: alice=passed, bob=failed, charlie=not_started
 
-## Phase 3: Template-Katalog (später)
+## Phase 3: Template-Katalog
 
 **Zweck:** Fertige Quiz-Vorlagen (Markdown + Renderer) zentral bereitstellen.
 Dozent kopiert Template → passt Markdown an → hat funktionierendes Quiz.
 
-- [ ] **T18** Template-Share (OpenCloud-Ordner mit Vorlagen)
-  - [ ] T18.1 Konfiguration `CLASSES_QUIZ_TEMPLATES_SHARE`
-  - [ ] T18.2 Template-Browser im Deployer ("Quiz hinzufügen" Button)
-  - [ ] T18.3 Template-Kopie: `.quiz` + `.quizx` in Dozenten-Ordner
+- [x] **T18** Template-Share (OpenCloud-Ordner mit Vorlagen)
+  - [x] T18.1 Konfiguration `CLASSES_QUIZ_TEMPLATES_SHARE` (config.go: QuizTemplates.SharePath)
+  - [x] T18.2 Backend-API für Templates:
+    - `GET /api/v1/classes/templates` - Liste verfügbarer Templates
+    - `POST /api/v1/classes/templates/copy` - Template in Zielordner kopieren
+  - [x] T18.3 Sample-Templates in `templates/quiz-catalog/`:
+    - `multiple-choice/` - Vorlage + Renderer
+    - `text-input/` - Vorlage + Renderer
+    - `self-rating/` - Vorlage + Renderer
+  - [ ] T18.4 Template-Browser im Deployer (Web-Extension UI) - OPTIONAL
 
 ---
 

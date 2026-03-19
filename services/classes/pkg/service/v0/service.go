@@ -72,6 +72,10 @@ func NewService(opts ...Option) (Service, error) {
 			r.Post("/share", svc.ShareWithClass)
 			r.Get("/{classId}/shares", svc.GetClassShares)
 			r.Delete("/{classId}/shares", svc.RevokeClassShares)
+
+			// Quiz template catalog
+			r.Get("/templates", svc.ListQuizTemplates)
+			r.Post("/templates/copy", svc.CopyQuizTemplate)
 		})
 
 		// Admin API
