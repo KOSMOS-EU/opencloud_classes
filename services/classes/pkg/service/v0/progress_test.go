@@ -477,3 +477,178 @@ func TestProgressMatrix_StatusTransitions(t *testing.T) {
 		}
 	}
 }
+
+// TestProgressMatrix_V2Quizzes tests that v2 quizzes (from quizzes table) are included.
+func TestProgressMatrix_V2Quizzes(t *testing.T) {
+	store, cleanup := setupTestStore(t)
+	defer cleanup()
+
+	ctx := context.Background()
+
+	// Create distribution with students
+	createTestDistribution(t, ctx, store, "dist-v2", []string{"alice", "bob"})
+
+	// Create a v2 quiz (using quizzes table, not quiz_activities)
+	v2Quiz := &db.Quiz{
+		ID:             "v2-quiz-1",
+		DistributionID: "dist-v2",
+		Filename:       "test.quiz",
+		Title:          "V2 Quiz Test",
+		Type:           "multiple-choice",
+		PassingScore:   0.6,
+		QuizJSON:       `{"title":"V2 Quiz","questions":[]}`,
+		RendererHTML:   "<html></html>",
+		SourceHash:     "testhash",
+	}
+	if err := store.CreateQuiz(ctx, v2Quiz); err != nil {
+		t.Fatalf("failed to create v2 quiz: %v", err)
+	}
+
+	// Create results for v2 quiz (quiz_activity_id stores the v2 quiz ID)
+	aliceScore := 0.9
+	alicePassed := true
+	store.CreateOrUpdateQuizResult(ctx, &db.QuizResult{
+		ID:             "result-v2-alice",
+		QuizActivityID: "v2-quiz-1", // References v2 quiz ID
+		StudentID:      "alice",
+		ScoreScaled:    &aliceScore,
+		IsPassed:       &alicePassed,
+		IsCompleted:    true,
+		AttemptCount:   1,
+	})
+
+	// Bob: not submitted yet
+
+	// Get progress matrix
+	matrix, err := store.GetProgressMatrix(ctx, "dist-v2")
+	if err != nil {
+		t.Fatalf("GetProgressMatrix failed: %v", err)
+	}
+
+	// Verify v2 quiz is included
+	if len(matrix.Quizzes) != 1 {
+		t.Fatalf("expected 1 quiz (v2), got %d", len(matrix.Quizzes))
+	}
+	if matrix.Quizzes[0].Title != "V2 Quiz Test" {
+		t.Errorf("expected quiz title 'V2 Quiz Test', got '%s'", matrix.Quizzes[0].Title)
+	}
+	if matrix.Quizzes[0].ID != "v2-quiz-1" {
+		t.Errorf("expected quiz ID 'v2-quiz-1', got '%s'", matrix.Quizzes[0].ID)
+	}
+
+	// Verify students
+	if len(matrix.Students) != 2 {
+		t.Fatalf("expected 2 students, got %d", len(matrix.Students))
+	}
+
+	// Find students and verify statuses
+	studentIndex := make(map[string]int)
+	for i, s := range matrix.Students {
+		studentIndex[s.ID] = i
+	}
+
+	// Alice: passed
+	aliceIdx := studentIndex["alice"]
+	if matrix.Matrix[aliceIdx][0].Status != "passed" {
+		t.Errorf("alice: expected 'passed', got '%s'", matrix.Matrix[aliceIdx][0].Status)
+	}
+	if matrix.Matrix[aliceIdx][0].Score == nil || *matrix.Matrix[aliceIdx][0].Score != 0.9 {
+		t.Errorf("alice: expected score 0.9, got %v", matrix.Matrix[aliceIdx][0].Score)
+	}
+
+	// Bob: not_started
+	bobIdx := studentIndex["bob"]
+	if matrix.Matrix[bobIdx][0].Status != "not_started" {
+		t.Errorf("bob: expected 'not_started', got '%s'", matrix.Matrix[bobIdx][0].Status)
+	}
+}
+
+// TestProgressMatrix_MixedArchitectures tests progress with both legacy and v2 quizzes.
+func TestProgressMatrix_MixedArchitectures(t *testing.T) {
+	store, cleanup := setupTestStore(t)
+	defer cleanup()
+
+	ctx := context.Background()
+
+	// Create distribution with students
+	createTestDistribution(t, ctx, store, "dist-mixed", []string{"alice"})
+
+	// Create legacy quiz (quiz_activities)
+	createTestQuizActivity(t, ctx, store, "legacy-quiz", "dist-mixed", "Legacy Quiz", "multiple-choice")
+
+	// Create v2 quiz (quizzes table)
+	v2Quiz := &db.Quiz{
+		ID:             "v2-quiz",
+		DistributionID: "dist-mixed",
+		Filename:       "v2.quiz",
+		Title:          "V2 Quiz",
+		Type:           "multiple-choice",
+		PassingScore:   0.6,
+		QuizJSON:       `{}`,
+		RendererHTML:   "<html></html>",
+		SourceHash:     "hash",
+	}
+	store.CreateQuiz(ctx, v2Quiz)
+
+	// Create results for both
+	legacyScore := 0.7
+	legacyPassed := true
+	store.CreateOrUpdateQuizResult(ctx, &db.QuizResult{
+		ID:             "result-legacy",
+		QuizActivityID: "legacy-quiz",
+		StudentID:      "alice",
+		ScoreScaled:    &legacyScore,
+		IsPassed:       &legacyPassed,
+		IsCompleted:    true,
+		AttemptCount:   1,
+	})
+
+	v2Score := 0.8
+	v2Passed := true
+	store.CreateOrUpdateQuizResult(ctx, &db.QuizResult{
+		ID:             "result-v2",
+		QuizActivityID: "v2-quiz",
+		StudentID:      "alice",
+		ScoreScaled:    &v2Score,
+		IsPassed:       &v2Passed,
+		IsCompleted:    true,
+		AttemptCount:   1,
+	})
+
+	// Get progress matrix
+	matrix, err := store.GetProgressMatrix(ctx, "dist-mixed")
+	if err != nil {
+		t.Fatalf("GetProgressMatrix failed: %v", err)
+	}
+
+	// Verify both quizzes are included
+	if len(matrix.Quizzes) != 2 {
+		t.Fatalf("expected 2 quizzes (legacy + v2), got %d", len(matrix.Quizzes))
+	}
+
+	// Verify alice has results for both
+	if len(matrix.Students) != 1 {
+		t.Fatalf("expected 1 student, got %d", len(matrix.Students))
+	}
+
+	alice := matrix.Students[0]
+	if alice.CompletedCount != 2 {
+		t.Errorf("alice: expected CompletedCount=2, got %d", alice.CompletedCount)
+	}
+	if alice.PassedCount != 2 {
+		t.Errorf("alice: expected PassedCount=2, got %d", alice.PassedCount)
+	}
+
+	// Verify average score: (0.7 + 0.8) / 2 = 0.75
+	if alice.AverageScore == nil || (*alice.AverageScore < 0.74 || *alice.AverageScore > 0.76) {
+		t.Errorf("alice: expected AverageScore~0.75, got %v", alice.AverageScore)
+	}
+
+	// Verify both cells are "passed"
+	for j, quiz := range matrix.Quizzes {
+		cell := matrix.Matrix[0][j]
+		if cell.Status != "passed" {
+			t.Errorf("quiz '%s': expected 'passed', got '%s'", quiz.Title, cell.Status)
+		}
+	}
+}

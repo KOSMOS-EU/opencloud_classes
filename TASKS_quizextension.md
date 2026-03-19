@@ -99,7 +99,7 @@
   - [x] T14.1 `GET /portal/admin/api/progress` - AdminGetProgress
   - [x] T14.2 Schüler-Status aggregieren (GetProgressMatrix)
   - [x] T14.3 Heatmap-Daten generieren (ProgressMatrix struct)
-  - [ ] T14.4 Für v2-Quizzes erweitern (nutzt aktuell quiz_activities)
+  - [x] T14.4 Für v2-Quizzes erweitern (UNION über quiz_activities + quizzes Tabellen)
 
 - [x] **T15** `progress_test.go` - Tests
   - [x] T15.1 Einzelner Schüler (TestProgressMatrix_SingleStudent)

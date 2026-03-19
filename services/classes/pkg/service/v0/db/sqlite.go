@@ -777,26 +777,44 @@ func (s *SQLiteStore) DeleteQuizzesByDistribution(ctx context.Context, distribut
 }
 
 // GetProgressMatrix returns the progress matrix for the admin heatmap.
+// Supports both legacy (quiz_activities) and v2 (quizzes) architecture.
 func (s *SQLiteStore) GetProgressMatrix(ctx context.Context, distributionID string) (*ProgressMatrix, error) {
-	// Build query based on filter
+	// Query quizzes from BOTH tables using UNION
+	// - quiz_activities: legacy per-student quizzes
+	// - quizzes: v2 per-distribution quizzes
 	var quizQuery string
 	var quizArgs []interface{}
 
 	if distributionID != "" {
-		quizQuery = `SELECT qa.id, qa.title, qa.quiz_type, qa.class_distribution_id, cd.title as dist_title
-			FROM quiz_activities qa
-			JOIN class_distributions cd ON qa.class_distribution_id = cd.id
-			WHERE qa.class_distribution_id = ?
-			ORDER BY qa.created_at`
-		quizArgs = []interface{}{distributionID}
+		quizQuery = `
+			SELECT id, title, quiz_type, class_distribution_id, dist_title, created_at FROM (
+				SELECT qa.id, qa.title, qa.quiz_type, qa.class_distribution_id, cd.title as dist_title, qa.created_at
+				FROM quiz_activities qa
+				JOIN class_distributions cd ON qa.class_distribution_id = cd.id
+				WHERE qa.class_distribution_id = ?
+				UNION ALL
+				SELECT q.id, q.title, q.type as quiz_type, q.distribution_id as class_distribution_id, cd.title as dist_title, q.created_at
+				FROM quizzes q
+				JOIN class_distributions cd ON q.distribution_id = cd.id
+				WHERE q.distribution_id = ?
+			) combined
+			ORDER BY created_at`
+		quizArgs = []interface{}{distributionID, distributionID}
 	} else {
-		quizQuery = `SELECT qa.id, qa.title, qa.quiz_type, qa.class_distribution_id, cd.title as dist_title
-			FROM quiz_activities qa
-			JOIN class_distributions cd ON qa.class_distribution_id = cd.id
-			ORDER BY qa.created_at`
+		quizQuery = `
+			SELECT id, title, quiz_type, class_distribution_id, dist_title, created_at FROM (
+				SELECT qa.id, qa.title, qa.quiz_type, qa.class_distribution_id, cd.title as dist_title, qa.created_at
+				FROM quiz_activities qa
+				JOIN class_distributions cd ON qa.class_distribution_id = cd.id
+				UNION ALL
+				SELECT q.id, q.title, q.type as quiz_type, q.distribution_id as class_distribution_id, cd.title as dist_title, q.created_at
+				FROM quizzes q
+				JOIN class_distributions cd ON q.distribution_id = cd.id
+			) combined
+			ORDER BY created_at`
 	}
 
-	// Get quizzes
+	// Get quizzes from both tables
 	quizRows, err := s.db.QueryContext(ctx, quizQuery, quizArgs...)
 	if err != nil {
 		return nil, err
@@ -805,11 +823,18 @@ func (s *SQLiteStore) GetProgressMatrix(ctx context.Context, distributionID stri
 
 	var quizzes []QuizSummary
 	quizIDToIndex := make(map[string]int)
+	seenIDs := make(map[string]bool) // Deduplicate if same ID exists in both tables
 	for quizRows.Next() {
 		var q QuizSummary
-		if err := quizRows.Scan(&q.ID, &q.Title, &q.Type, &q.DistributionID, &q.DistributionTitle); err != nil {
+		var createdAt interface{} // Ignore, just for ORDER BY
+		if err := quizRows.Scan(&q.ID, &q.Title, &q.Type, &q.DistributionID, &q.DistributionTitle, &createdAt); err != nil {
 			return nil, err
 		}
+		// Skip duplicates (shouldn't happen, but safety check)
+		if seenIDs[q.ID] {
+			continue
+		}
+		seenIDs[q.ID] = true
 		quizIDToIndex[q.ID] = len(quizzes)
 		quizzes = append(quizzes, q)
 	}
@@ -873,11 +898,13 @@ func (s *SQLiteStore) GetProgressMatrix(ctx context.Context, distributionID stri
 		}
 	}
 
-	// Get all results
+	// Get all results from both legacy (quiz_activities) and v2 (quizzes) architectures
+	// The quiz_activity_id field stores either a quiz_activity ID or a quiz ID (v2)
 	resultRows, err := s.db.QueryContext(ctx,
 		`SELECT qr.quiz_activity_id, qr.student_id, qr.score_scaled, qr.is_passed, qr.is_completed, qr.attempt_count
 		FROM quiz_results qr
-		JOIN quiz_activities qa ON qr.quiz_activity_id = qa.id`)
+		WHERE qr.quiz_activity_id IN (SELECT id FROM quiz_activities)
+		   OR qr.quiz_activity_id IN (SELECT id FROM quizzes)`)
 	if err != nil {
 		return nil, err
 	}
