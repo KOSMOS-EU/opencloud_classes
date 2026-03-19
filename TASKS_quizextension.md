@@ -118,8 +118,16 @@
   - [x] T16.4 Dozent ruft Fortschritt ab (TestProgressAPI)
   - [x] T16.5 Vollständiger Lifecycle (TestQuizLifecycle)
 
-- [ ] **T17** `quiz_e2e_test.go`
-  - [ ] T17.1 Vollständiger Lifecycle: Deployer → DB → Schüler → Submit → Progress
+- [x] **T17** `quiz_e2e_test.go`
+  - [x] T17.1 Vollständiger Lifecycle (TestE2E_FullQuizLifecycle):
+    - Deployer erstellt Distribution mit Quiz
+    - Quiz in DB gespeichert, nicht in Schüler-Share
+    - Schüler ruft Quiz ab (GET /portal/quiz/v2/{id})
+    - Schüler beantwortet Quiz (100% Score)
+    - Ergebnis in DB mit attempt_count=1
+    - Zweiter Versuch: 33% Score, attempt_count=2
+  - [x] T17.2 Progress-Tracking (TestE2E_MultipleStudentsProgress):
+    - 3 Schüler: alice=passed, bob=failed, charlie=not_started
 
 ## Phase 3: Template-Katalog (später)
 
