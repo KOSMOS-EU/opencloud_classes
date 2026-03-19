@@ -111,11 +111,12 @@
 
 ## Phase 2g: Integration & E2E
 
-- [ ] **T16** `quiz_integration_test.go`
-  - [ ] T16.1 Deployer sendet Quiz-Daten an API (Quiz landet in DB, NICHT im Schüler-Share)
-  - [ ] T16.2 Schüler ruft Quiz ab (GET /portal/quiz/{id})
-  - [ ] T16.3 Schüler beantwortet Quiz (POST /portal/quiz/{id}/submit)
-  - [ ] T16.4 Dozent ruft Fortschritt ab (GET /api/v1/classes/progress/{dist_id})
+- [x] **T16** `quiz_integration_test.go`
+  - [x] T16.1 Deployer sendet Quiz-Daten an API (TestShareWithQuiz_QuizInDB, TestQuizNotInStudentShare)
+  - [x] T16.2 Schüler ruft Quiz ab (TestServeQuizV2)
+  - [x] T16.3 Schüler beantwortet Quiz (TestSubmitQuizV2)
+  - [x] T16.4 Dozent ruft Fortschritt ab (TestProgressAPI)
+  - [x] T16.5 Vollständiger Lifecycle (TestQuizLifecycle)
 
 - [ ] **T17** `quiz_e2e_test.go`
   - [ ] T17.1 Vollständiger Lifecycle: Deployer → DB → Schüler → Submit → Progress
