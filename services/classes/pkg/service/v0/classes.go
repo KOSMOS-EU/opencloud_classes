@@ -45,11 +45,24 @@ type ShareWithClassRequest struct {
 }
 
 // QuizInput represents a quiz file detected by the deployer.
+// For legacy (v1): only File, Type, Title, PassingScore are used
+// For new architecture (v2): QuizJSON, RendererHTML, SourceHash are required
 type QuizInput struct {
-	File         string  `json:"file"`          // e.g. "fragen.quiz"
-	Type         string  `json:"type"`          // e.g. "multiple-choice"
-	Title        string  `json:"title"`         // Optional title from YAML
-	PassingScore float64 `json:"passing_score"` // Optional passing score
+	File         string  `json:"file"`           // e.g. "fragen.quiz"
+	Type         string  `json:"type"`           // e.g. "multiple-choice"
+	Title        string  `json:"title"`          // Quiz title
+	PassingScore float64 `json:"passing_score"`  // Passing threshold (0.0-1.0)
+
+	// New architecture fields (v2) - deployer parses .quiz and sends these
+	QuizJSON     string `json:"quiz_json,omitempty"`     // Parsed quiz definition as JSON
+	RendererHTML string `json:"renderer_html,omitempty"` // HTML renderer template
+	SourceHash   string `json:"source_hash,omitempty"`   // SHA256 of original .quiz file
+
+	// Additional metadata from parsing
+	Author      string `json:"author,omitempty"`
+	Subject     string `json:"subject,omitempty"`
+	GradeLevel  string `json:"grade_level,omitempty"`
+	CreatedDate string `json:"created_date,omitempty"` // From quiz metadata
 }
 
 // ShareWithClassResponse is the response for sharing with a class.
@@ -301,8 +314,12 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 		s.logger.Warn().Err(err).Str("path", sharesFileRef.Path).Msg("failed to write SHARES.md")
 	}
 
-	// Create quiz activities for each quiz file and each student share
+	// Create quiz records for each quiz
 	if len(req.Quizzes) > 0 {
+		// New architecture: store quizzes once per distribution
+		s.createQuizzes(ctx, classID, req.Quizzes)
+
+		// Legacy: also create quiz activities per student (for backwards compatibility)
 		s.createQuizActivities(ctx, classID, shares, req.Quizzes)
 	}
 
@@ -417,7 +434,65 @@ func (s *classesService) RevokeClassShares(w http.ResponseWriter, r *http.Reques
 	render.JSON(w, r, map[string]string{"status": "revoked"})
 }
 
-// createQuizActivities creates quiz activity records for each quiz file.
+// createQuizzes creates Quiz records (new architecture) for the distribution.
+// One quiz per distribution, not per student. Only created if QuizJSON is provided.
+func (s *classesService) createQuizzes(ctx context.Context, classID string, quizzes []QuizInput) {
+	for _, quiz := range quizzes {
+		// Skip if no quiz data (deployer didn't parse the .quiz file)
+		if quiz.QuizJSON == "" {
+			s.logger.Debug().Str("file", quiz.File).Msg("skipping quiz without quiz_json (legacy mode)")
+			continue
+		}
+
+		// Set defaults
+		quizType := quiz.Type
+		if quizType == "" {
+			quizType = "multiple-choice"
+		}
+
+		title := quiz.Title
+		if title == "" {
+			title = strings.TrimSuffix(quiz.File, ".quiz")
+		}
+
+		passingScore := quiz.PassingScore
+		if passingScore <= 0 {
+			passingScore = 0.6
+		}
+
+		// Create quiz record
+		quizRecord := &db.Quiz{
+			ID:              uuid.New().String(),
+			DistributionID:  classID,
+			Filename:        quiz.File,
+			Title:           title,
+			Type:            quizType,
+			Author:          quiz.Author,
+			Subject:         quiz.Subject,
+			GradeLevel:      quiz.GradeLevel,
+			QuizCreatedDate: quiz.CreatedDate,
+			PassingScore:    passingScore,
+			QuizJSON:        quiz.QuizJSON,
+			RendererHTML:    quiz.RendererHTML,
+			SourceHash:      quiz.SourceHash,
+		}
+
+		if err := s.store.CreateQuiz(ctx, quizRecord); err != nil {
+			s.logger.Error().Err(err).
+				Str("file", quiz.File).
+				Str("distributionId", classID).
+				Msg("failed to create quiz")
+		} else {
+			s.logger.Info().
+				Str("quizId", quizRecord.ID).
+				Str("file", quiz.File).
+				Str("type", quizType).
+				Msg("created quiz (v2 architecture)")
+		}
+	}
+}
+
+// createQuizActivities creates quiz activity records for each quiz file (legacy).
 // Each student gets their own quiz activity linked to their share.
 func (s *classesService) createQuizActivities(ctx context.Context, classID string, shares []*StudentShareInfo, quizzes []QuizInput) {
 	// Get all shares from the database to get the share IDs

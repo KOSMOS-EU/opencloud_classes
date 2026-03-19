@@ -1,0 +1,22 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Selbsteinschaetzung</title>
+    <link rel="stylesheet" href="/portal/static/quiz.css">
+</head>
+<body>
+    <div id="quiz-container"></div>
+
+    <script>
+        // Server injiziert diese Variablen:
+        const QUIZ_DATA = {{QUIZ_DATA}};
+        const QUIZ_ID = '{{QUIZ_ID}}';
+        const STUDENT_ID = '{{STUDENT_ID}}';
+        const SUBMIT_URL = '{{SUBMIT_URL}}';
+        const TOKEN = '{{TOKEN}}';
+    </script>
+    <script src="/portal/static/quiz.js"></script>
+</body>
+</html>

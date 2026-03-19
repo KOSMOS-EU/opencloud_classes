@@ -289,7 +289,25 @@ func ParseClassFile(content []byte) ([]string, error) {
 	return students, scanner.Err()
 }
 
-// CopyFolderContents copies folder contents, excluding class files and SHARES.md.
+// IsQuizFile checks if a filename is a quiz definition file (.quiz).
+func IsQuizFile(name string) bool {
+	return strings.HasSuffix(strings.ToLower(name), ".quiz")
+}
+
+// IsQuizRendererFile checks if a filename is a quiz renderer file (.quizx).
+func IsQuizRendererFile(name string) bool {
+	return strings.HasSuffix(strings.ToLower(name), ".quizx")
+}
+
+// ShouldExcludeFromShare checks if a file should be excluded from student shares.
+func ShouldExcludeFromShare(name string) bool {
+	return IsClassFile(name) ||
+		name == "SHARES.md" ||
+		IsQuizFile(name) ||
+		IsQuizRendererFile(name)
+}
+
+// CopyFolderContents copies folder contents, excluding class files, SHARES.md, and quiz files.
 func CopyFolderContents(ctx context.Context, storage Storage, src, dst StorageRef) error {
 	files, err := storage.ListDir(ctx, src)
 	if err != nil {
@@ -297,8 +315,8 @@ func CopyFolderContents(ctx context.Context, storage Storage, src, dst StorageRe
 	}
 
 	for _, f := range files {
-		// Skip class files, SHARES.md, and directories
-		if IsClassFile(f.Name) || f.Name == "SHARES.md" || f.IsDir {
+		// Skip excluded files and directories
+		if ShouldExcludeFromShare(f.Name) || f.IsDir {
 			continue
 		}
 

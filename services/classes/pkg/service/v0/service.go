@@ -99,11 +99,18 @@ func NewService(opts ...Option) (Service, error) {
 				r.Post("/result", svc.LTIResult)
 			})
 
-			// Quiz renderer endpoints
+			// Quiz renderer endpoints (legacy)
 			r.Route("/quiz", func(r chi.Router) {
 				r.Get("/{quizType}/{quizId}", svc.RenderQuiz)
 				r.Post("/{quizId}/submit", svc.SubmitQuiz)
+
+				// New quiz architecture (v2) - quiz data from DB
+				r.Get("/v2/{quizId}", svc.ServeQuizV2)
+				r.Post("/v2/{quizId}/submit", svc.SubmitQuizV2)
 			})
+
+			// Static assets for quiz rendering
+			r.Get("/static/{filename}", svc.ServeQuizAssets)
 
 			// Admin OIDC authentication
 			r.Route("/admin", func(r chi.Router) {
@@ -131,6 +138,7 @@ func NewService(opts ...Option) (Service, error) {
 					r.Get("/api/progress", svc.AdminGetProgress)
 					r.Get("/api/progress/export", svc.AdminExportProgress)
 					r.Get("/api/quizzes", svc.AdminListQuizzes)
+					r.Get("/api/quizzes/v2", svc.AdminListQuizzesV2)
 				})
 			})
 

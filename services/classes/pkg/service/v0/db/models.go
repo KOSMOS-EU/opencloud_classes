@@ -110,3 +110,22 @@ type ProgressCell struct {
 	Score        *float64 `json:"score,omitempty"`
 	AttemptCount int      `json:"attempt_count"`
 }
+
+// Quiz represents a quiz definition stored in the database.
+// One quiz per distribution (not per student).
+type Quiz struct {
+	ID              string    `json:"id"`
+	DistributionID  string    `json:"distribution_id"`
+	Filename        string    `json:"filename"`         // Original .quiz filename
+	Title           string    `json:"title"`
+	Type            string    `json:"type"`             // multiple-choice, text-input, etc.
+	Author          string    `json:"author,omitempty"`
+	Subject         string    `json:"subject,omitempty"`
+	GradeLevel      string    `json:"grade_level,omitempty"`
+	QuizCreatedDate string    `json:"quiz_created_date,omitempty"` // From markdown metadata
+	PassingScore    float64   `json:"passing_score"`
+	QuizJSON        string    `json:"quiz_json"`        // Parsed questions as JSON
+	RendererHTML    string    `json:"renderer_html"`    // HTML renderer template
+	SourceHash      string    `json:"source_hash"`      // SHA256 of original .quiz file
+	CreatedAt       time.Time `json:"created_at"`       // Deployment timestamp
+}

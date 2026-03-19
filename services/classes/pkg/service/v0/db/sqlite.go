@@ -103,6 +103,28 @@ func (s *SQLiteStore) migrate() error {
 
 	CREATE INDEX IF NOT EXISTS idx_quiz_results_activity ON quiz_results(quiz_activity_id);
 	CREATE INDEX IF NOT EXISTS idx_quiz_results_student ON quiz_results(student_id);
+
+	-- New quizzes table: One quiz per distribution (not per student)
+	-- Stores parsed quiz data and renderer HTML from deployer
+	CREATE TABLE IF NOT EXISTS quizzes (
+		id TEXT PRIMARY KEY,
+		distribution_id TEXT NOT NULL,
+		filename TEXT NOT NULL,
+		title TEXT NOT NULL,
+		type TEXT NOT NULL,
+		author TEXT,
+		subject TEXT,
+		grade_level TEXT,
+		quiz_created_date TEXT,
+		passing_score REAL DEFAULT 0.6,
+		quiz_json TEXT NOT NULL,
+		renderer_html TEXT NOT NULL,
+		source_hash TEXT NOT NULL,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		FOREIGN KEY (distribution_id) REFERENCES class_distributions(id) ON DELETE CASCADE
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_quizzes_distribution ON quizzes(distribution_id);
 	`
 
 	_, err := s.db.Exec(schema)
@@ -613,6 +635,145 @@ func (s *SQLiteStore) GetQuizResultsByStudent(ctx context.Context, studentID str
 		results = append(results, &result)
 	}
 	return results, rows.Err()
+}
+
+// === Quiz Methods (New Architecture) ===
+
+// CreateQuiz creates a new quiz definition.
+func (s *SQLiteStore) CreateQuiz(ctx context.Context, quiz *Quiz) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO quizzes (id, distribution_id, filename, title, type, author, subject, grade_level, quiz_created_date, passing_score, quiz_json, renderer_html, source_hash)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		quiz.ID, quiz.DistributionID, quiz.Filename, quiz.Title, quiz.Type,
+		quiz.Author, quiz.Subject, quiz.GradeLevel, quiz.QuizCreatedDate,
+		quiz.PassingScore, quiz.QuizJSON, quiz.RendererHTML, quiz.SourceHash)
+	return err
+}
+
+// GetQuiz retrieves a quiz by ID.
+func (s *SQLiteStore) GetQuiz(ctx context.Context, id string) (*Quiz, error) {
+	var quiz Quiz
+	var author, subject, gradeLevel, quizCreatedDate sql.NullString
+
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, distribution_id, filename, title, type, author, subject, grade_level, quiz_created_date, passing_score, quiz_json, renderer_html, source_hash, created_at
+		FROM quizzes WHERE id = ?`, id).Scan(
+		&quiz.ID, &quiz.DistributionID, &quiz.Filename, &quiz.Title, &quiz.Type,
+		&author, &subject, &gradeLevel, &quizCreatedDate,
+		&quiz.PassingScore, &quiz.QuizJSON, &quiz.RendererHTML, &quiz.SourceHash, &quiz.CreatedAt)
+
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if author.Valid {
+		quiz.Author = author.String
+	}
+	if subject.Valid {
+		quiz.Subject = subject.String
+	}
+	if gradeLevel.Valid {
+		quiz.GradeLevel = gradeLevel.String
+	}
+	if quizCreatedDate.Valid {
+		quiz.QuizCreatedDate = quizCreatedDate.String
+	}
+
+	return &quiz, nil
+}
+
+// GetQuizzesByDistribution retrieves all quizzes for a distribution.
+func (s *SQLiteStore) GetQuizzesByDistribution(ctx context.Context, distributionID string) ([]*Quiz, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, distribution_id, filename, title, type, author, subject, grade_level, quiz_created_date, passing_score, quiz_json, renderer_html, source_hash, created_at
+		FROM quizzes WHERE distribution_id = ? ORDER BY created_at`,
+		distributionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var quizzes []*Quiz
+	for rows.Next() {
+		var quiz Quiz
+		var author, subject, gradeLevel, quizCreatedDate sql.NullString
+
+		if err := rows.Scan(&quiz.ID, &quiz.DistributionID, &quiz.Filename, &quiz.Title, &quiz.Type,
+			&author, &subject, &gradeLevel, &quizCreatedDate,
+			&quiz.PassingScore, &quiz.QuizJSON, &quiz.RendererHTML, &quiz.SourceHash, &quiz.CreatedAt); err != nil {
+			return nil, err
+		}
+
+		if author.Valid {
+			quiz.Author = author.String
+		}
+		if subject.Valid {
+			quiz.Subject = subject.String
+		}
+		if gradeLevel.Valid {
+			quiz.GradeLevel = gradeLevel.String
+		}
+		if quizCreatedDate.Valid {
+			quiz.QuizCreatedDate = quizCreatedDate.String
+		}
+
+		quizzes = append(quizzes, &quiz)
+	}
+	return quizzes, rows.Err()
+}
+
+// ListAllQuizzes returns all quizzes (for admin).
+func (s *SQLiteStore) ListAllQuizzes(ctx context.Context) ([]*Quiz, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, distribution_id, filename, title, type, author, subject, grade_level, quiz_created_date, passing_score, quiz_json, renderer_html, source_hash, created_at
+		FROM quizzes ORDER BY created_at DESC`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var quizzes []*Quiz
+	for rows.Next() {
+		var quiz Quiz
+		var author, subject, gradeLevel, quizCreatedDate sql.NullString
+
+		if err := rows.Scan(&quiz.ID, &quiz.DistributionID, &quiz.Filename, &quiz.Title, &quiz.Type,
+			&author, &subject, &gradeLevel, &quizCreatedDate,
+			&quiz.PassingScore, &quiz.QuizJSON, &quiz.RendererHTML, &quiz.SourceHash, &quiz.CreatedAt); err != nil {
+			return nil, err
+		}
+
+		if author.Valid {
+			quiz.Author = author.String
+		}
+		if subject.Valid {
+			quiz.Subject = subject.String
+		}
+		if gradeLevel.Valid {
+			quiz.GradeLevel = gradeLevel.String
+		}
+		if quizCreatedDate.Valid {
+			quiz.QuizCreatedDate = quizCreatedDate.String
+		}
+
+		quizzes = append(quizzes, &quiz)
+	}
+	return quizzes, rows.Err()
+}
+
+// DeleteQuiz deletes a quiz.
+func (s *SQLiteStore) DeleteQuiz(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM quizzes WHERE id = ?", id)
+	return err
+}
+
+// DeleteQuizzesByDistribution deletes all quizzes for a distribution.
+func (s *SQLiteStore) DeleteQuizzesByDistribution(ctx context.Context, distributionID string) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM quizzes WHERE distribution_id = ?", distributionID)
+	return err
 }
 
 // GetProgressMatrix returns the progress matrix for the admin heatmap.
