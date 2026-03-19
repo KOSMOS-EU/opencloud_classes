@@ -545,16 +545,40 @@ func (s *classesService) SubmitQuiz(w http.ResponseWriter, r *http.Request) {
 
 	studentID := share.StudentID
 
-	// Calculate score (demo: count how many answers were given)
-	// TODO: Load correct answers from .quiz file and calculate actual score
-	answeredCount := len(req.Answers)
-	totalQuestions := 2 // Demo
-	score := float64(answeredCount) / float64(totalQuestions)
-	if score > 1.0 {
-		score = 1.0
+	// Try to load quiz definition from new quizzes table (v2 architecture)
+	// This allows proper server-side scoring with correct answers
+	var score float64
+	var passed bool
+
+	quizzes, err := s.store.GetQuizzesByDistribution(ctx, quiz.ClassDistributionID)
+	if err != nil {
+		s.logger.Warn().Err(err).Msg("failed to get quizzes for distribution")
 	}
 
-	passed := score >= quiz.PassingScore
+	// Find matching quiz by filename
+	var quizDef *QuizDefinition
+	for _, q := range quizzes {
+		if q.Filename == quiz.QuizFile {
+			var def QuizDefinition
+			if err := json.Unmarshal([]byte(q.QuizJSON), &def); err == nil {
+				quizDef = &def
+				break
+			}
+		}
+	}
+
+	if quizDef != nil {
+		// Server-side scoring with correct answers from DB
+		score, _ = CalculateScore(quizDef, req.Answers)
+		passed = score >= quiz.PassingScore
+		s.logger.Info().Float64("score", score).Bool("passed", passed).Msg("calculated score from quiz definition")
+	} else {
+		// No quiz definition found - reject submission
+		s.logger.Warn().Str("quizFile", quiz.QuizFile).Msg("no quiz definition found for scoring")
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "Quiz-Definition nicht gefunden. Bitte Quiz über v2-Endpoint einreichen."})
+		return
+	}
 
 	// Get existing result to update attempt count
 	existingResult, _ := s.store.GetQuizResult(ctx, quizID, studentID)
