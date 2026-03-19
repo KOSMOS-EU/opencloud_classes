@@ -27,17 +27,17 @@
 
 ## Phase 2b: Web-Extension (Deployer)
 
-- [ ] **T4** `quiz-parser.ts` - TypeScript-Parser
-  - [ ] T4.1 Interface `QuizJSON` definieren
-  - [ ] T4.2 `parseQuizMarkdown()` implementieren
-  - [ ] T4.3 Tests mit Jest
+- [x] **T4** `quiz-parser.ts` - TypeScript-Parser (in web-extensions/packages/web-app-classes)
+  - [x] T4.1 Interface `QuizDefinition` definieren
+  - [x] T4.2 `parseQuizMarkdown()` implementieren
+  - [x] T4.3 Tests mit Vitest (quiz-parser.spec.ts)
 
-- [ ] **T5** `index.ts` - Share-Integration
-  - [ ] T5.1 `.quiz` Dateien erkennen
-  - [ ] T5.2 `<typ>.quizx` Renderer laden (MUSS vorhanden sein)
-  - [ ] T5.3 Fehler wenn Renderer fehlt
-  - [ ] T5.4 SHA256 Hash berechnen
-  - [ ] T5.5 Quiz-Daten an Share-Request anhängen
+- [x] **T5** `useClassDistribution.ts` - Share-Integration
+  - [x] T5.1 `.quiz` Dateien erkennen (findQuizFiles)
+  - [x] T5.2 `<typ>.quizx` Renderer laden (MUSS vorhanden sein)
+  - [x] T5.3 Fehler wenn Renderer fehlt
+  - [x] T5.4 SHA256 Hash berechnen (calculateHash)
+  - [x] T5.5 Quiz-Daten an Share-Request anhängen
 
 ## Phase 2c: Datenbank
 
@@ -101,10 +101,13 @@
   - [x] T14.3 Heatmap-Daten generieren (ProgressMatrix struct)
   - [ ] T14.4 Für v2-Quizzes erweitern (nutzt aktuell quiz_activities)
 
-- [ ] **T15** `progress_test.go` - Tests
-  - [ ] T15.1 Einzelner Schüler
-  - [ ] T15.2 Klassenfortschritt
-  - [ ] T15.3 Aggregation (Durchschnitt, Min, Max)
+- [x] **T15** `progress_test.go` - Tests
+  - [x] T15.1 Einzelner Schüler (TestProgressMatrix_SingleStudent)
+  - [x] T15.2 Klassenfortschritt (TestProgressMatrix_ClassProgress)
+  - [x] T15.3 Aggregation (TestProgressMatrix_Aggregation)
+  - [x] T15.4 Leere Distribution (TestProgressMatrix_EmptyDistribution)
+  - [x] T15.5 Mehrere Distributionen (TestProgressMatrix_MultipleDistributions)
+  - [x] T15.6 Status-Übergänge (TestProgressMatrix_StatusTransitions)
 
 ## Phase 2g: Integration & E2E
 
