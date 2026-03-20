@@ -3,7 +3,9 @@ package svc
 import (
 	"context"
 	"crypto/rand"
+	"crypto/sha256"
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -196,6 +198,26 @@ func (s *classesService) parseQuizFiles(ctx context.Context, ref reva.StorageRef
 		quiz.GradeLevel = parsed.GradeLevel
 		quiz.CreatedDate = parsed.CreatedDate
 		quiz.Questions = parsed.Questions
+
+		// Serialize quiz definition to JSON for storage (v2 architecture)
+		quizJSON, err := json.Marshal(parsed)
+		if err != nil {
+			s.logger.Warn().Err(err).Str("file", fileName).Msg("failed to serialize quiz to JSON")
+		} else {
+			quiz.QuizJSON = string(quizJSON)
+		}
+
+		// Compute source hash for integrity verification
+		hash := sha256.Sum256(content)
+		quiz.SourceHash = hex.EncodeToString(hash[:])
+
+		s.logger.Info().
+			Str("file", fileName).
+			Str("title", quiz.Title).
+			Str("type", quiz.Type).
+			Int("questions", len(quiz.Questions)).
+			Bool("hasQuizJSON", quiz.QuizJSON != "").
+			Msg("quiz parsed successfully")
 
 		quizzes = append(quizzes, quiz)
 	}

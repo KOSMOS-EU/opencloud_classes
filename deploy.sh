@@ -190,15 +190,44 @@ deploy_prod() {
 restart_container() {
     log_step "Restarting Container"
 
-    # Stop existing container
+    # Stop and remove existing container
+    log_info "Stopping existing container..."
     ssh "${REMOTE_HOST}" "podman stop ${CONTAINER_NAME} 2>/dev/null || true"
+    ssh "${REMOTE_HOST}" "podman rm ${CONTAINER_NAME} 2>/dev/null || true"
 
-    # Start with systemd (if service exists) or via compose
-    if ssh "${REMOTE_HOST}" "systemctl is-enabled ${CONTAINER_NAME} 2>/dev/null"; then
-        ssh "${REMOTE_HOST}" "systemctl restart ${CONTAINER_NAME}"
-    else
-        ssh "${REMOTE_HOST}" "podman start ${CONTAINER_NAME}"
-    fi
+    # Create env file on remote to avoid shell escaping issues
+    log_info "Creating environment configuration..."
+    ssh "${REMOTE_HOST}" "cat > /tmp/classes.env << 'ENVEOF'
+CLASSES_GATEWAY_ADDR=opencloud:9142
+CLASSES_PUBLIC_URL=https://${HOST}
+CLASSES_PORTAL_JWT_SECRET=classes-portal-secret-key-change-me
+CLASSES_ADMIN_OIDC_ISSUER=https://${HOST}
+CLASSES_ADMIN_OIDC_CLIENT_ID=xdXOt13JKxym1B1QcEncf2XDkLAexMBFwiT9j6EfhhHFJhs2KM9jbjTmf8JBXE69
+CLASSES_ADMIN_ALLOWED_GROUPS=classes-admins
+ENVEOF"
+
+    # Add machine auth key separately (read from opencloud config, avoids escaping issues)
+    ssh "${REMOTE_HOST}" "grep machine_auth_api_key /data/config/opencloud.yaml | sed 's/machine_auth_api_key:/CLASSES_MACHINE_AUTH_KEY=/' | tr -d ' ' >> /tmp/classes.env"
+
+    # Start container with env-file
+    log_info "Starting container..."
+    ssh "${REMOTE_HOST}" "podman run -d \
+        --name ${CONTAINER_NAME} \
+        --network opencloud_full_opencloud-net \
+        -v opencloud_full_classes-data:/app/data \
+        -p 9180:9180 -p 9181:9181 \
+        --env-file /tmp/classes.env \
+        --label traefik.enable=true \
+        --label 'traefik.http.routers.classes.rule=Host(\`classes.brandis.eu\`)' \
+        --label traefik.http.routers.classes.entrypoints=https \
+        --label traefik.http.routers.classes.tls=true \
+        --label traefik.http.routers.classes.tls.certresolver=http \
+        --label traefik.http.services.classes.loadbalancer.server.port=9181 \
+        --restart always \
+        ${DOCKER_REGISTRY}/${DOCKER_NAMESPACE}/${IMAGE_NAME}-classes:latest"
+
+    # Clean up env file
+    ssh "${REMOTE_HOST}" "rm -f /tmp/classes.env"
 
     sleep 3
     log_info "Recent logs:"

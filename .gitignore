@@ -6,6 +6,11 @@ node_modules/
 dist/
 bin/
 *.db
+services/classes/classes
+
+# Local deployment (contains secrets)
+deploy/
+DOCK_TOKEN
 
 # IDE
 .idea/
