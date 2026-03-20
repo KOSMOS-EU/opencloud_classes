@@ -197,7 +197,11 @@ func (s *classesService) ServeQuizV2(w http.ResponseWriter, r *http.Request) {
 	// Build the HTML with injected variables
 	submitURL := fmt.Sprintf("/portal/quiz/v2/%s/submit", quizID)
 
+	// Use stored renderer or fallback to default
 	html := quiz.RendererHTML
+	if html == "" {
+		html = getDefaultQuizRenderer()
+	}
 	html = strings.Replace(html, "{{QUIZ_DATA}}", string(clientQuizBytes), 1)
 	html = strings.Replace(html, "{{QUIZ_ID}}", quizID, 1)
 	html = strings.Replace(html, "{{STUDENT_ID}}", studentID, 1)
