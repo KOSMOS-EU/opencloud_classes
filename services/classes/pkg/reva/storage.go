@@ -268,6 +268,59 @@ func FindClassFile(ctx context.Context, storage Storage, ref StorageRef) (string
 	}
 }
 
+// FolderScanResult contains all relevant files found in a single folder scan.
+type FolderScanResult struct {
+	ClassFile    string   // The CLASS_*.md file
+	QuizFiles    []string // All .quiz files
+	RendererFiles []string // All .quizx files
+}
+
+// ScanFolder scans a folder once and returns CLASS file, quiz files, and renderer files.
+func ScanFolder(ctx context.Context, storage Storage, ref StorageRef) (*FolderScanResult, error) {
+	files, err := storage.ListDir(ctx, ref)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read directory: %w", err)
+	}
+
+	result := &FolderScanResult{}
+	var classFiles []string
+
+	for _, f := range files {
+		if f.IsDir {
+			continue
+		}
+		name := f.Name
+		nameLower := strings.ToLower(name)
+
+		// Check for class file
+		if IsClassFile(name) {
+			classFiles = append(classFiles, name)
+		}
+
+		// Check for quiz files
+		if strings.HasSuffix(nameLower, ".quiz") {
+			result.QuizFiles = append(result.QuizFiles, name)
+		}
+
+		// Check for renderer files
+		if strings.HasSuffix(nameLower, ".quizx") {
+			result.RendererFiles = append(result.RendererFiles, name)
+		}
+	}
+
+	// Validate class file
+	switch len(classFiles) {
+	case 0:
+		return nil, fmt.Errorf("keine Klassenliste gefunden (erwartet: CLASS.md, CLASS_*.md oder Klasse_*.md)")
+	case 1:
+		result.ClassFile = classFiles[0]
+	default:
+		return nil, fmt.Errorf("mehrere Klassenlisten gefunden: %s", strings.Join(classFiles, ", "))
+	}
+
+	return result, nil
+}
+
 // ParseClassFile parses student IDs from a class file.
 func ParseClassFile(content []byte) ([]string, error) {
 	var students []string

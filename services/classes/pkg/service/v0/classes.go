@@ -27,10 +27,10 @@ type PreviewRequest struct {
 
 // PreviewResponse contains the preview information for a class distribution.
 type PreviewResponse struct {
-	ClassFile         string      `json:"class_file"`
+	ClassFile         string      `json:"classFile"`
 	Students          []string    `json:"students"`
-	StudentCount      int         `json:"student_count"`
-	SuggestedTaskName string      `json:"suggested_task_name"`
+	StudentCount      int         `json:"studentCount"`
+	SuggestedTaskName string      `json:"suggestedTaskName"`
 	Quizzes           []QuizInput `json:"quizzes,omitempty"` // Detected quiz files
 }
 
@@ -51,24 +51,27 @@ type QuizInput struct {
 	File         string  `json:"file"`           // e.g. "fragen.quiz"
 	Type         string  `json:"type"`           // e.g. "multiple-choice"
 	Title        string  `json:"title"`          // Quiz title
-	PassingScore float64 `json:"passing_score"`  // Passing threshold (0.0-1.0)
+	PassingScore float64 `json:"passingScore"`   // Passing threshold (0.0-1.0)
 
 	// New architecture fields (v2) - deployer parses .quiz and sends these
-	QuizJSON     string `json:"quiz_json,omitempty"`     // Parsed quiz definition as JSON
-	RendererHTML string `json:"renderer_html,omitempty"` // HTML renderer template
-	SourceHash   string `json:"source_hash,omitempty"`   // SHA256 of original .quiz file
+	QuizJSON     string `json:"quizJson,omitempty"`     // Parsed quiz definition as JSON
+	RendererHTML string `json:"rendererHtml,omitempty"` // HTML renderer template
+	SourceHash   string `json:"sourceHash,omitempty"`   // SHA256 of original .quiz file
 
 	// Additional metadata from parsing
 	Author      string `json:"author,omitempty"`
 	Subject     string `json:"subject,omitempty"`
-	GradeLevel  string `json:"grade_level,omitempty"`
-	CreatedDate string `json:"created_date,omitempty"` // From quiz metadata
+	GradeLevel  string `json:"gradeLevel,omitempty"`
+	CreatedDate string `json:"createdDate,omitempty"` // From quiz metadata
+
+	// Preview data (questions for display in deployer dialog)
+	Questions []Question `json:"questions,omitempty"`
 }
 
 // ShareWithClassResponse is the response for sharing with a class.
 type ShareWithClassResponse struct {
-	ClassID      string              `json:"class_id"`
-	StudentCount int                 `json:"student_count"`
+	ClassID      string              `json:"classId"`
+	StudentCount int                 `json:"studentCount"`
 	Shares       []*StudentShareInfo `json:"shares"`
 }
 
@@ -103,22 +106,28 @@ func (s *classesService) Preview(w http.ResponseWriter, r *http.Request) {
 	// Create storage reference
 	ref := reva.StorageRef{StorageID: req.StorageID, Path: req.ResourcePath}
 
-	// Find class file using storage abstraction
-	classFileName, err := reva.FindClassFile(ctx, s.storage, ref)
+	// Scan folder ONCE - find class file, quiz files, and renderer files
+	scanResult, err := reva.ScanFolder(ctx, s.storage, ref)
 	if err != nil {
-		s.logger.Error().Err(err).Str("path", req.ResourcePath).Str("storageId", req.StorageID).Msg("failed to find class file")
+		s.logger.Error().Err(err).Str("path", req.ResourcePath).Str("storageId", req.StorageID).Msg("failed to scan folder")
 		render.Status(r, http.StatusBadRequest)
 		render.JSON(w, r, map[string]string{"error": err.Error()})
 		return
 	}
 
+	s.logger.Info().
+		Str("classFile", scanResult.ClassFile).
+		Int("quizCount", len(scanResult.QuizFiles)).
+		Int("rendererCount", len(scanResult.RendererFiles)).
+		Msg("folder scan complete")
+
 	// Read and parse class file
-	classFileRef := reva.StorageRef{StorageID: req.StorageID, Path: filepath.Join(req.ResourcePath, classFileName)}
+	classFileRef := reva.StorageRef{StorageID: req.StorageID, Path: filepath.Join(req.ResourcePath, scanResult.ClassFile)}
 	content, err := s.storage.ReadFile(ctx, classFileRef)
 	if err != nil {
 		s.logger.Error().Err(err).Str("path", classFileRef.Path).Msg("failed to read class file")
 		render.Status(r, http.StatusBadRequest)
-		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to read %s: %v", classFileName, err)})
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to read %s: %v", scanResult.ClassFile, err)})
 		return
 	}
 
@@ -126,18 +135,18 @@ func (s *classesService) Preview(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		s.logger.Error().Err(err).Str("path", classFileRef.Path).Msg("failed to parse class file")
 		render.Status(r, http.StatusBadRequest)
-		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to parse %s: %v", classFileName, err)})
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to parse %s: %v", scanResult.ClassFile, err)})
 		return
 	}
 
 	// Suggest task name from folder name
 	suggestedTaskName := filepath.Base(req.ResourcePath)
 
-	// Detect quiz files in the folder
-	quizzes := s.detectQuizFiles(ctx, ref)
+	// Parse quiz files (already found in scanResult)
+	quizzes := s.parseQuizFiles(ctx, ref, scanResult.QuizFiles)
 
 	response := PreviewResponse{
-		ClassFile:         classFileName,
+		ClassFile:         scanResult.ClassFile,
 		Students:          students,
 		StudentCount:      len(students),
 		SuggestedTaskName: suggestedTaskName,
@@ -148,32 +157,47 @@ func (s *classesService) Preview(w http.ResponseWriter, r *http.Request) {
 	render.JSON(w, r, response)
 }
 
-// detectQuizFiles scans a folder for .quiz files.
-func (s *classesService) detectQuizFiles(ctx context.Context, ref reva.StorageRef) []QuizInput {
+// parseQuizFiles parses the given quiz files (already found by ScanFolder).
+func (s *classesService) parseQuizFiles(ctx context.Context, ref reva.StorageRef, quizFileNames []string) []QuizInput {
 	var quizzes []QuizInput
 
-	files, err := s.storage.ListDir(ctx, ref)
-	if err != nil {
-		s.logger.Warn().Err(err).Str("path", ref.Path).Msg("failed to list files for quiz detection")
-		return quizzes
-	}
+	for _, fileName := range quizFileNames {
+		s.logger.Info().Str("file", fileName).Msg("parsing quiz file")
 
-	for _, file := range files {
-		if file.IsDir {
+		quiz := QuizInput{
+			File:  fileName,
+			Type:  "multiple-choice", // Default type
+			Title: strings.TrimSuffix(fileName, ".quiz"),
+		}
+
+		// Read and parse .quiz file
+		quizFileRef := reva.StorageRef{StorageID: ref.StorageID, Path: filepath.Join(ref.Path, fileName)}
+		content, err := s.storage.ReadFile(ctx, quizFileRef)
+		if err != nil {
+			s.logger.Warn().Err(err).Str("file", fileName).Msg("failed to read quiz file")
+			quizzes = append(quizzes, quiz)
 			continue
 		}
-		if strings.HasSuffix(strings.ToLower(file.Name), ".quiz") {
-			quiz := QuizInput{
-				File:  file.Name,
-				Type:  "multiple-choice", // Default type
-				Title: strings.TrimSuffix(file.Name, ".quiz"),
-			}
 
-			// TODO: Read .quiz file to extract type and title from YAML
-			// For now, use defaults
-
+		// Parse quiz markdown
+		parsed, err := ParseQuizMarkdown(content)
+		if err != nil {
+			s.logger.Warn().Err(err).Str("file", fileName).Msg("failed to parse quiz file")
 			quizzes = append(quizzes, quiz)
+			continue
 		}
+
+		// Fill in parsed data
+		quiz.Title = parsed.Title
+		quiz.Type = parsed.Type
+		quiz.PassingScore = parsed.PassingScore
+		quiz.Author = parsed.Author
+		quiz.Subject = parsed.Subject
+		quiz.GradeLevel = parsed.GradeLevel
+		quiz.CreatedDate = parsed.CreatedDate
+		quiz.Questions = parsed.Questions
+
+		quizzes = append(quizzes, quiz)
 	}
 
 	return quizzes

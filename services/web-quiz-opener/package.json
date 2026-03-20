@@ -1,0 +1,16 @@
+{
+  "name": "web-app-quiz-opener",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "vite build"
+  },
+  "devDependencies": {
+    "@opencloud-eu/extension-sdk": "^5.0.0",
+    "@opencloud-eu/web-pkg": "^4.0.0",
+    "vue": "^3.4.21",
+    "vue3-gettext": "^2.4.0",
+    "typescript": "^5.3.0"
+  }
+}

@@ -68,19 +68,33 @@ load_config() {
 build_backend() {
     log_step "Building Go Backend"
     cd "${SCRIPT_DIR}/services/classes"
-    go build ./...
+
+    # Build binary (CGO enabled for sqlite3)
+    go build \
+        -ldflags="-s -w -X main.Version=${VERSION} -X main.BuildTime=${BUILD_TIME}" \
+        -o classes \
+        ./cmd/classes
+
     log_info "Backend build complete"
 }
 
-build_extension() {
-    log_step "Building Web Extension"
-    cd "${SCRIPT_DIR}/services/web-extension"
+build_webapp() {
+    local name="$1"
+    log_step "Building Web App: ${name}"
+    cd "${SCRIPT_DIR}/services/${name}"
     if [[ ! -d "node_modules" ]]; then
         log_info "Installing dependencies..."
         npm install
     fi
     npm run build
-    log_info "Extension build complete"
+    log_info "${name} build complete"
+}
+
+build_webapps() {
+    log_step "Building All Web Apps"
+    build_webapp "web-class-deployer"
+    build_webapp "web-quiz-opener"
+    log_info "All web apps built"
 }
 
 build_portal() {
@@ -97,7 +111,7 @@ build_portal() {
 build_local() {
     log_step "Local Build"
     build_backend
-    build_extension
+    build_webapps
     log_info "All local builds complete"
 }
 
@@ -183,7 +197,8 @@ clean() {
 
     rm -rf services/classes/bin/
     rm -rf services/classes/portal/dist/
-    rm -rf services/web-extension/dist/
+    rm -rf services/web-class-deployer/dist/
+    rm -rf services/web-quiz-opener/dist/
 
     cd services/classes && go clean 2>/dev/null || true
 
@@ -199,14 +214,16 @@ show_help() {
 Usage: $(basename "$0") [command]
 
 Commands:
-  (default)     Lokaler Build (Go + Extension)
+  (default)     Lokaler Build (Backend + Web Apps)
   docker        Docker Images bauen
   test          Tests ausführen
   clean         Build-Artefakte löschen
 
-  backend       Nur Go Backend bauen
-  extension     Nur Web Extension bauen
-  portal        Nur Portal bauen
+  backend       Go Backend (classes service)
+  webapps       Alle Web Apps
+  deployer      web-class-deployer
+  quiz-opener   web-quiz-opener
+  portal        Portal UI
 
 EOF
 }
@@ -231,8 +248,14 @@ case "${1:-}" in
     backend)
         build_backend
         ;;
-    extension)
-        build_extension
+    webapps)
+        build_webapps
+        ;;
+    deployer)
+        build_webapp "web-class-deployer"
+        ;;
+    quiz-opener)
+        build_webapp "web-quiz-opener"
         ;;
     portal)
         build_portal

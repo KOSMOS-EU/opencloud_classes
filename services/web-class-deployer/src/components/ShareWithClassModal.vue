@@ -31,10 +31,39 @@
         <span class="value">{{ preview.quizzes.length }}</span>
       </div>
       <div v-if="preview.quizzes && preview.quizzes.length > 0" class="quiz-list">
-        <div v-for="quiz in preview.quizzes" :key="quiz.file" class="quiz-item">
-          <span class="quiz-icon">📝</span>
-          <span class="quiz-title">{{ quiz.title }}</span>
-          <span class="quiz-type">{{ quiz.type }}</span>
+        <div v-for="(quiz, qIndex) in preview.quizzes" :key="quiz.file" class="quiz-item-container">
+          <div class="quiz-item">
+            <span class="quiz-icon">📝</span>
+            <span class="quiz-title">{{ quiz.title }}</span>
+            <span class="quiz-type">{{ quiz.type }}</span>
+            <button
+              v-if="quiz.questions && quiz.questions.length > 0"
+              type="button"
+              class="toggle-list-btn"
+              @click="toggleQuiz(qIndex)"
+            >
+              {{ expandedQuizzes[qIndex] ? 'Ausblenden' : 'Anzeigen' }}
+            </button>
+          </div>
+          <!-- Quiz questions preview -->
+          <div v-if="expandedQuizzes[qIndex] && quiz.questions" class="quiz-questions">
+            <div class="quiz-meta">
+              <span v-if="quiz.author">Autor: {{ quiz.author }}</span>
+              <span v-if="quiz.subject">Fach: {{ quiz.subject }}</span>
+              <span v-if="quiz.grade_level">Klasse: {{ quiz.grade_level }}</span>
+            </div>
+            <div v-for="(question, idx) in quiz.questions" :key="question.id" class="question-item">
+              <div class="question-text">{{ idx + 1 }}. {{ question.text }}</div>
+              <div v-if="question.options && question.options.length > 0" class="question-options">
+                <div v-for="(opt, optIdx) in question.options" :key="optIdx" class="option-item" :class="{ correct: opt.correct }">
+                  {{ opt.text }} <span v-if="opt.correct" class="correct-marker">✓</span>
+                </div>
+              </div>
+              <div v-if="question.solution" class="question-solution">
+                Lösung: {{ question.solution }}
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>
@@ -72,11 +101,28 @@
 <script lang="ts">
 import { defineComponent, ref, PropType, watch } from 'vue'
 
+interface QuizOption {
+  text: string
+  correct: boolean
+}
+
+interface QuizQuestion {
+  id: number
+  text: string
+  type: string
+  options?: QuizOption[]
+  solution?: string
+}
+
 interface QuizInfo {
   file: string
   type: string
   title: string
   passing_score?: number
+  author?: string
+  subject?: string
+  grade_level?: string
+  questions?: QuizQuestion[]
 }
 
 interface PreviewResponse {
@@ -106,14 +152,21 @@ export default defineComponent({
   },
   setup(props) {
     const showStudents = ref(false)
+    const expandedQuizzes = ref<Record<number, boolean>>({})
 
     const toggleStudents = () => {
       showStudents.value = !showStudents.value
     }
 
+    const toggleQuiz = (index: number) => {
+      expandedQuizzes.value[index] = !expandedQuizzes.value[index]
+    }
+
     return {
       showStudents,
-      toggleStudents
+      toggleStudents,
+      expandedQuizzes,
+      toggleQuiz
     }
   }
 })
@@ -257,5 +310,74 @@ export default defineComponent({
   font-size: 11px;
   opacity: 0.7;
   text-transform: uppercase;
+}
+
+.quiz-item-container {
+  border-bottom: 1px solid currentColor;
+  opacity: 0.9;
+}
+
+.quiz-item-container:last-child {
+  border-bottom: none;
+}
+
+.quiz-questions {
+  padding: 12px;
+  background: rgba(0, 0, 0, 0.05);
+  border-top: 1px dashed currentColor;
+}
+
+.quiz-meta {
+  display: flex;
+  gap: 16px;
+  margin-bottom: 12px;
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.question-item {
+  margin-bottom: 12px;
+  padding-bottom: 12px;
+  border-bottom: 1px dotted currentColor;
+}
+
+.question-item:last-child {
+  border-bottom: none;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+.question-text {
+  font-weight: 500;
+  margin-bottom: 8px;
+}
+
+.question-options {
+  margin-left: 16px;
+}
+
+.option-item {
+  padding: 4px 8px;
+  margin: 4px 0;
+  border-radius: 4px;
+  font-size: 13px;
+}
+
+.option-item.correct {
+  background: rgba(76, 175, 80, 0.15);
+}
+
+.correct-marker {
+  color: #4CAF50;
+  font-weight: bold;
+  margin-left: 8px;
+}
+
+.question-solution {
+  margin-top: 8px;
+  padding: 8px;
+  background: rgba(33, 150, 243, 0.1);
+  border-radius: 4px;
+  font-size: 13px;
 }
 </style>

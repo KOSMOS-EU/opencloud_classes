@@ -55,7 +55,10 @@ load_config() {
                 DOCKER_NS) DOCKER_NAMESPACE="${value}" ;;
                 IMAGE) IMAGE_NAME="${value}" ;;
                 SERVICES) IFS=',' read -ra SERVICES <<< "${value}" ;;
-                INSTANCE) INSTANCE="${value}" ;;
+                DATAPATH) DATAPATH="${value}" ;;
+                BINARY_TARGET) BINARY_TARGET="${value}" ;;
+                APPS_VOLUME) APPS_VOLUME="${value}" ;;
+                CONTAINER_NAME) CONTAINER_NAME="${value}" ;;
             esac
         done < "${DIST_FILE}"
     else
@@ -81,8 +84,16 @@ load_config() {
 
     # Derived values
     REMOTE_HOST="root@${HOST}"
-    REMOTE_COMPOSE_DIR="/data/opencloud_full"
     SERVICE_URL="https://${HOST}"
+
+    # Remote paths (from DIST)
+    REMOTE_BINARY="${DATAPATH}/${BINARY_TARGET}"
+
+    # Local build outputs
+    LOCAL_BINARY="${SCRIPT_DIR}/services/classes/classes"
+
+    # Web apps (deployed to OpenCloud apps volume)
+    WEBAPPS_DIR="${SCRIPT_DIR}/services"
 
     # Version info
     BUILD_TIME=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
@@ -108,33 +119,35 @@ show_config() {
 #=============================================================================
 
 sync_code() {
-    log_step "Syncing Code"
-    log_info "Syncing to ${REMOTE_HOST}..."
-    rsync -avz --delete \
-        "${LOCAL_CLASSES_DIR}/" \
-        "${REMOTE_HOST}:${REMOTE_CLASSES_DIR}/" \
-        --exclude 'portal/node_modules' \
-        --exclude 'portal/dist' \
-        --exclude '*.db' \
-        --exclude 'bin/'
-    log_info "Code synced"
+    log_step "Syncing Built Artifacts"
+
+    # Copy backend binary
+    log_info "Copying binary to ${REMOTE_HOST}:${REMOTE_BINARY}..."
+    scp "${LOCAL_BINARY}" "${REMOTE_HOST}:${REMOTE_BINARY}"
+
+    # Copy web apps to OpenCloud apps volume (from DIST: APPS_VOLUME)
+    # web-class-deployer -> classes (app name in OpenCloud)
+    log_info "Deploying web-class-deployer to ${APPS_VOLUME}/classes/..."
+    ssh "${REMOTE_HOST}" "rm -rf ${APPS_VOLUME}/classes/* && mkdir -p ${APPS_VOLUME}/classes"
+    scp -r "${WEBAPPS_DIR}/web-class-deployer/dist/"* "${REMOTE_HOST}:${APPS_VOLUME}/classes/"
+
+    # web-quiz-opener -> quiz-opener
+    log_info "Deploying web-quiz-opener to ${APPS_VOLUME}/quiz-opener/..."
+    ssh "${REMOTE_HOST}" "rm -rf ${APPS_VOLUME}/quiz-opener/* && mkdir -p ${APPS_VOLUME}/quiz-opener"
+    scp -r "${WEBAPPS_DIR}/web-quiz-opener/dist/"* "${REMOTE_HOST}:${APPS_VOLUME}/quiz-opener/"
+
+    log_info "Artifacts synced"
 }
 
 build_remote() {
-    log_step "Building on Remote"
-    ssh "${REMOTE_HOST}" "cd ${REMOTE_COMPOSE_DIR} && \
-        docker compose build --no-cache \
-            --build-arg BUILD_TIME=${BUILD_TIME} \
-            --build-arg VERSION=${VERSION} \
-            classes classes-extension-init"
-    log_info "Build complete"
+    log_step "Remote Build (skipped - using pre-built artifacts)"
+    log_info "Artifacts already built locally via build.sh"
 }
 
 deploy_devel() {
-    log_step "Devel Deployment (rsync + remote build)"
+    log_step "Devel Deployment (copy artifacts + restart)"
     show_config
     sync_code
-    build_remote
     restart_container
     show_result
 }
@@ -155,7 +168,7 @@ pull_images() {
     for service in "${SERVICES[@]}"; do
         local IMAGE=$(get_image_name "${service}")
         log_info "Pulling ${IMAGE}:${TAG}"
-        ssh "${REMOTE_HOST}" "docker pull ${IMAGE}:${TAG}"
+        ssh "${REMOTE_HOST}" "podman pull ${IMAGE}:${TAG}"
     done
 
     log_info "Images pulled"
@@ -176,20 +189,29 @@ deploy_prod() {
 
 restart_container() {
     log_step "Restarting Container"
-    ssh "${REMOTE_HOST}" "cd ${REMOTE_COMPOSE_DIR} && docker compose up -d classes"
+
+    # Stop existing container
+    ssh "${REMOTE_HOST}" "podman stop ${CONTAINER_NAME} 2>/dev/null || true"
+
+    # Start with systemd (if service exists) or via compose
+    if ssh "${REMOTE_HOST}" "systemctl is-enabled ${CONTAINER_NAME} 2>/dev/null"; then
+        ssh "${REMOTE_HOST}" "systemctl restart ${CONTAINER_NAME}"
+    else
+        ssh "${REMOTE_HOST}" "podman start ${CONTAINER_NAME}"
+    fi
 
     sleep 3
     log_info "Recent logs:"
-    ssh "${REMOTE_HOST}" "docker logs ${CONTAINER_NAME} --tail 10"
+    ssh "${REMOTE_HOST}" "podman logs --tail 10 ${CONTAINER_NAME}"
 }
 
 show_logs() {
-    ssh "${REMOTE_HOST}" "docker logs ${CONTAINER_NAME} --tail 50 -f"
+    ssh "${REMOTE_HOST}" "podman logs ${CONTAINER_NAME} --tail 50 -f"
 }
 
 show_status() {
     log_step "Container Status"
-    ssh "${REMOTE_HOST}" "docker ps --filter name=${CONTAINER_NAME} --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'"
+    ssh "${REMOTE_HOST}" "podman ps --filter name=${CONTAINER_NAME} --format 'table {{.Names}}\t{{.Status}}\t{{.Ports}}'"
 
     echo ""
     log_info "Health check:"

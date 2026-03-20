@@ -15,11 +15,28 @@ import ShareWithClassModal from './components/ShareWithClassModal.vue'
 
 const applicationId = 'classes'
 
+interface QuizOption {
+  text: string
+  correct: boolean
+}
+
+interface QuizQuestion {
+  id: number
+  text: string
+  type: string
+  options?: QuizOption[]
+  solution?: string
+}
+
 interface QuizInfo {
   file: string
   type: string
   title: string
   passing_score?: number
+  author?: string
+  subject?: string
+  grade_level?: string
+  questions?: QuizQuestion[]
 }
 
 interface PreviewResponse {
