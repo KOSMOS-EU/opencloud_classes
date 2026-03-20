@@ -32,18 +32,18 @@ interface QuizInfo {
   file: string
   type: string
   title: string
-  passing_score?: number
+  passingScore?: number
   author?: string
   subject?: string
-  grade_level?: string
+  gradeLevel?: string
   questions?: QuizQuestion[]
 }
 
 interface PreviewResponse {
-  class_file: string
+  classFile: string
   students: string[]
-  student_count: number
-  suggested_task_name: string
+  studentCount: number
+  suggestedTaskName: string
   quizzes?: QuizInfo[]
 }
 
@@ -127,7 +127,7 @@ export default defineWebApplication({
 
         // Shared state that the modal component will update
         const formState = reactive({
-          taskName: preview.suggested_task_name,
+          taskName: preview.suggestedTaskName,
           expirationHours: 72
         })
 
@@ -142,7 +142,7 @@ export default defineWebApplication({
           onConfirm: async () => {
             try {
               const result = await createShares(storageId, resourcePath, formState.taskName, formState.expirationHours, preview.quizzes)
-              let desc = `${result.student_count} Schüler können jetzt auf ihre Ordner zugreifen`
+              let desc = `${result.studentCount} Schüler können jetzt auf ihre Ordner zugreifen`
               if (preview.quizzes && preview.quizzes.length > 0) {
                 desc += ` (${preview.quizzes.length} Quiz${preview.quizzes.length > 1 ? 'zes' : ''} verknüpft)`
               }

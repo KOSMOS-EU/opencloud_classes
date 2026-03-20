@@ -4,11 +4,11 @@
     <div class="preview-section">
       <div class="info-row">
         <span class="label">Klassenliste:</span>
-        <span class="value">{{ preview.class_file }}</span>
+        <span class="value">{{ preview.classFile }}</span>
       </div>
       <div class="info-row">
         <span class="label">Schüler:</span>
-        <span class="value">{{ preview.student_count }}</span>
+        <span class="value">{{ preview.studentCount }}</span>
         <button
           type="button"
           class="toggle-list-btn"
@@ -50,7 +50,7 @@
             <div class="quiz-meta">
               <span v-if="quiz.author">Autor: {{ quiz.author }}</span>
               <span v-if="quiz.subject">Fach: {{ quiz.subject }}</span>
-              <span v-if="quiz.grade_level">Klasse: {{ quiz.grade_level }}</span>
+              <span v-if="quiz.gradeLevel">Klasse: {{ quiz.gradeLevel }}</span>
             </div>
             <div v-for="(question, idx) in quiz.questions" :key="question.id" class="question-item">
               <div class="question-text">{{ idx + 1 }}. {{ question.text }}</div>
@@ -118,18 +118,18 @@ interface QuizInfo {
   file: string
   type: string
   title: string
-  passing_score?: number
+  passingScore?: number
   author?: string
   subject?: string
-  grade_level?: string
+  gradeLevel?: string
   questions?: QuizQuestion[]
 }
 
 interface PreviewResponse {
-  class_file: string
+  classFile: string
   students: string[]
-  student_count: number
-  suggested_task_name: string
+  studentCount: number
+  suggestedTaskName: string
   quizzes?: QuizInfo[]
 }
 

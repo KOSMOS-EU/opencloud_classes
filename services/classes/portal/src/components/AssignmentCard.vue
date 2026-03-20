@@ -41,7 +41,7 @@
           <a
             v-for="quiz in assignment.quizzes"
             :key="quiz.id"
-            :href="`/portal/lti/launch/${quiz.id}`"
+            :href="`/portal/quiz/v2/${quiz.id}`"
             class="quiz-btn"
           >
             <span class="quiz-icon">📝</span>

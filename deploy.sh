@@ -190,6 +190,10 @@ deploy_prod() {
 restart_container() {
     log_step "Restarting Container"
 
+    # Pull latest image
+    log_info "Pulling latest image..."
+    ssh "${REMOTE_HOST}" "podman pull ${DOCKER_REGISTRY}/${DOCKER_NAMESPACE}/${IMAGE_NAME}-classes:latest"
+
     # Stop and remove existing container
     log_info "Stopping existing container..."
     ssh "${REMOTE_HOST}" "podman stop ${CONTAINER_NAME} 2>/dev/null || true"
