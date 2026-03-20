@@ -205,15 +205,19 @@ restart_container() {
 CLASSES_GATEWAY_ADDR=opencloud:9142
 CLASSES_PUBLIC_URL=https://${HOST}
 CLASSES_PORTAL_JWT_SECRET=classes-portal-secret-key-change-me
+CLASSES_ADMIN_TOKEN=classes-admin-secret-token
 CLASSES_OIDC_ISSUER=https://${HOST}
-CLASSES_OIDC_CLIENT_ID=xdXOt13JKxym1B1QcEncf2XDkLAexMBFwiT9j6EfhhHFJhs2KM9jbjTmf8JBXE69
+CLASSES_OIDC_CLIENT_ID=classes
 CLASSES_OIDC_REDIRECT_URL=https://classes.brandis.eu/portal/admin/callback
 CLASSES_SESSION_SECRET=classes-admin-session-secret-32chars
 CLASSES_ADMIN_GROUP=classes-admins
 ENVEOF"
 
-    # Add machine auth key separately (read from opencloud config, avoids escaping issues)
+    # Add secrets from opencloud config (avoids hardcoding)
     ssh "${REMOTE_HOST}" "grep machine_auth_api_key /data/config/opencloud.yaml | sed 's/machine_auth_api_key:/CLASSES_MACHINE_AUTH_KEY=/' | tr -d ' ' >> /tmp/classes.env"
+
+    # Extract OIDC client secret for 'classes' client from opencloud.yaml
+    ssh "${REMOTE_HOST}" "awk '/- id: classes/{found=1} found && /secret:/{print \"CLASSES_OIDC_CLIENT_SECRET=\"\$2; exit}' /data/config/opencloud.yaml >> /tmp/classes.env"
 
     # Start container with env-file
     log_info "Starting container..."
