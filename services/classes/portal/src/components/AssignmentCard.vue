@@ -32,22 +32,14 @@
         <a v-if="assignment.webdav_link" :href="assignment.webdav_link" class="open-btn dav-btn">
           DAV
         </a>
-      </div>
-
-      <!-- Quiz Links -->
-      <div v-if="assignment.quizzes && assignment.quizzes.length > 0" class="quiz-section">
-        <div class="quiz-header">Quizzes</div>
-        <div class="quiz-links">
-          <a
-            v-for="quiz in assignment.quizzes"
-            :key="quiz.id"
-            :href="`/portal/quiz/v2/${quiz.id}`"
-            class="quiz-btn"
-          >
-            <span class="quiz-icon">📝</span>
-            {{ quiz.title }}
-          </a>
-        </div>
+        <a
+          v-for="quiz in (assignment.quizzes || [])"
+          :key="quiz.id"
+          :href="`/portal/quiz/v2/${quiz.id}`"
+          class="open-btn quiz-btn"
+        >
+          Quiz
+        </a>
       </div>
     </div>
   </div>
@@ -200,46 +192,11 @@ function formatDate(dateStr: string): string {
   opacity: 0.9;
 }
 
-.quiz-section {
-  margin-top: var(--oc-space-md);
-  padding-top: var(--oc-space-md);
-  border-top: 1px solid var(--oc-role-outline-variant);
-}
-
-.quiz-header {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--oc-role-on-surface-variant);
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
-  margin-bottom: var(--oc-space-sm);
-}
-
-.quiz-links {
-  display: flex;
-  flex-direction: column;
-  gap: var(--oc-space-xs);
-}
-
 .quiz-btn {
-  display: flex;
-  align-items: center;
-  gap: var(--oc-space-sm);
-  padding: var(--oc-space-sm) var(--oc-space-md);
-  background-color: var(--oc-role-secondary-container);
-  color: var(--oc-role-on-secondary-container);
-  text-decoration: none;
-  border-radius: var(--oc-radius-sm);
-  font-size: 14px;
-  transition: background-color 0.2s;
+  background-color: #8E24AA;
 }
 
 .quiz-btn:hover {
-  background-color: var(--oc-role-secondary);
-  color: var(--oc-role-on-secondary);
-}
-
-.quiz-icon {
-  font-size: 16px;
+  background-color: #7B1FA2;
 }
 </style>
