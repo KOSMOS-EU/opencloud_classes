@@ -387,15 +387,35 @@ func (s *classesService) AdminDashboard(w http.ResponseWriter, r *http.Request) 
         .btn-danger:hover { background: #a01616; }
         .btn-cancel { background: #eceef0; border: 1px solid #bfc8cc; color: #40484c; }
         .btn-cancel:hover { background: #e1e3e4; }
+        .btn-secondary { background: #8E24AA; color: #fff; }
+        .btn-secondary:hover { background: #7B1FA2; }
         .loading, .empty { color: #40484c; padding: 40px; text-align: center; }
         .error { color: #ba1a1a; }
         .badge { display: inline-block; padding: 4px 12px; border-radius: 12px; font-size: 12px; font-weight: 500; }
         .badge-success { background: #d4edda; color: #155724; }
         .badge-warning { background: #fff3cd; color: #856404; }
         .actions { display: flex; gap: 8px; }
+        .actions .btn { min-width: 100px; }
         .modal-overlay { display: none; position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0,0,0,0.5); align-items: center; justify-content: center; z-index: 1000; }
         .modal-overlay.show { display: flex; }
         .modal { background: #fbfcfe; border-radius: 8px; padding: 32px; width: 100%%; max-width: 400px; box-shadow: 0 4px 20px rgba(0,0,0,0.2); }
+        .modal-wide { max-width: 90vw; max-height: 90vh; overflow: auto; }
+        .heatmap { width: 100%%; border-collapse: collapse; font-size: 13px; }
+        .heatmap th, .heatmap td { padding: 8px 12px; border: 1px solid #eceef0; text-align: center; }
+        .heatmap th { background: #f3f4f6; font-weight: 600; }
+        .heatmap .student-id { text-align: left; font-family: monospace; }
+        .heatmap .cell-passed { background: #c8e6c9; color: #2e7d32; }
+        .heatmap .cell-failed { background: #ffcdd2; color: #c62828; }
+        .heatmap .cell-pending { background: #fff3e0; color: #ef6c00; }
+        .heatmap .cell-none { background: #f5f5f5; color: #9e9e9e; }
+        .heatmap .quiz-header { cursor: pointer; color: #00677f; }
+        .heatmap .quiz-header:hover { background: #e3f2fd; }
+        .progress-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 16px; }
+        .progress-header h2 { margin: 0; }
+        .progress-stats { display: flex; gap: 24px; margin-bottom: 16px; }
+        .stat { text-align: center; }
+        .stat-value { font-size: 24px; font-weight: 600; color: #00677f; }
+        .stat-label { font-size: 12px; color: #40484c; }
         .modal h2 { margin: 0 0 8px 0; color: #191c1d; }
         .modal p { color: #40484c; margin-bottom: 24px; }
         .form-group { margin-bottom: 16px; }
@@ -446,6 +466,17 @@ func (s *classesService) AdminDashboard(w http.ResponseWriter, r *http.Request) 
                     <button type="submit" class="btn btn-primary">Speichern</button>
                 </div>
             </form>
+        </div>
+    </div>
+
+    <div id="progress-modal" class="modal-overlay">
+        <div class="modal modal-wide">
+            <div class="progress-header">
+                <h2 id="progress-title">Fortschritt</h2>
+                <button class="btn btn-cancel" onclick="closeProgressModal()">Schließen</button>
+            </div>
+            <div class="progress-stats" id="progress-stats"></div>
+            <div id="progress-content" class="loading">Laden...</div>
         </div>
     </div>
 
@@ -502,15 +533,171 @@ func (s *classesService) AdminDashboard(w http.ResponseWriter, r *http.Request) 
                 document.getElementById('distributions-list').innerHTML = '<div class="empty">Keine Verteilungen vorhanden.</div>';
                 return;
             }
-            let html = '<table><thead><tr><th>Titel</th><th>Lehrer</th><th>Shares</th><th>Erstellt</th></tr></thead><tbody>';
+            let html = '<table><thead><tr><th>Titel</th><th>Lehrer</th><th>Shares</th><th>Erstellt</th><th>Aktionen</th></tr></thead><tbody>';
             distributions.forEach(d => {
-                html += '<tr><td>' + (d.title || '(Ohne Titel)') + '</td>';
+                const title = d.title || '(Ohne Titel)';
+                html += '<tr><td>' + title + '</td>';
                 html += '<td>' + d.instructor_id + '</td>';
                 html += '<td>' + (d.share_count || 0) + '</td>';
-                html += '<td>' + formatDate(d.created_at) + '</td></tr>';
+                html += '<td>' + formatDate(d.created_at) + '</td>';
+                html += '<td class="actions"><button class="btn btn-secondary" onclick="showProgress(\'' + d.id + '\', \'' + title.replace(/'/g, "\\'") + '\')">Fortschritt</button></td></tr>';
             });
             html += '</tbody></table>';
             document.getElementById('distributions-list').innerHTML = html;
+        }
+
+        async function showProgress(distId, title) {
+            currentDistId = distId;
+            document.getElementById('progress-title').textContent = 'Fortschritt: ' + title;
+            document.getElementById('progress-stats').innerHTML = '';
+            document.getElementById('progress-content').innerHTML = '<div class="loading">Laden...</div>';
+            document.getElementById('progress-modal').classList.add('show');
+
+            try {
+                // Erst Quizzes laden, dann direkt Detail anzeigen wenn nur 1 Quiz
+                const resp = await fetch(API_BASE + '/progress?distribution_id=' + encodeURIComponent(distId));
+                if (!resp.ok) throw new Error('Fehler beim Laden');
+                const data = await resp.json();
+
+                // Wenn genau 1 Quiz, direkt Detailansicht zeigen
+                if (data.quizzes && data.quizzes.length === 1) {
+                    showQuizDetail(data.quizzes[0].id, data.quizzes[0].title);
+                } else {
+                    renderHeatmap(data);
+                }
+            } catch (e) {
+                document.getElementById('progress-content').innerHTML = '<div class="error">' + e.message + '</div>';
+            }
+        }
+
+        let currentDistId = null;
+
+        function renderHeatmap(data) {
+            if (!data.quizzes || data.quizzes.length === 0) {
+                document.getElementById('progress-content').innerHTML = '<div class="empty">Keine Quizzes in dieser Verteilung.</div>';
+                return;
+            }
+            if (!data.students || data.students.length === 0) {
+                document.getElementById('progress-content').innerHTML = '<div class="empty">Keine Schüler in dieser Verteilung.</div>';
+                return;
+            }
+
+            // Stats
+            let totalCells = data.students.length * data.quizzes.length;
+            let completed = 0, passed = 0;
+            data.matrix.forEach(row => row.forEach(cell => {
+                if (cell.status === 'completed' || cell.status === 'passed' || cell.status === 'failed') completed++;
+                if (cell.status === 'passed') passed++;
+            }));
+            document.getElementById('progress-stats').innerHTML =
+                '<div class="stat"><div class="stat-value">' + data.students.length + '</div><div class="stat-label">Schüler</div></div>' +
+                '<div class="stat"><div class="stat-value">' + data.quizzes.length + '</div><div class="stat-label">Quizzes</div></div>' +
+                '<div class="stat"><div class="stat-value">' + Math.round(completed/totalCells*100) + '%%</div><div class="stat-label">Bearbeitet</div></div>' +
+                '<div class="stat"><div class="stat-value">' + Math.round(passed/totalCells*100) + '%%</div><div class="stat-label">Bestanden</div></div>';
+
+            // Heatmap table - quiz titles are clickable
+            let html = '<p style="margin-bottom:12px;color:#666;">Klicke auf ein Quiz für Details pro Frage.</p>';
+            html += '<table class="heatmap"><thead><tr><th>Schüler</th>';
+            data.quizzes.forEach(q => {
+                html += '<th class="quiz-header" onclick="showQuizDetail(\'' + q.id + '\', \'' + q.title.replace(/'/g, "\\'") + '\')">' + q.title + '</th>';
+            });
+            html += '</tr></thead><tbody>';
+
+            data.students.forEach((student, si) => {
+                html += '<tr><td class="student-id">' + student.id + '</td>';
+                data.quizzes.forEach((quiz, qi) => {
+                    const cell = data.matrix[si][qi];
+                    let cls = 'cell-none', txt = '-';
+                    if (cell.status === 'passed') { cls = 'cell-passed'; txt = Math.round((cell.score||0)*100) + '%%'; }
+                    else if (cell.status === 'failed') { cls = 'cell-failed'; txt = Math.round((cell.score||0)*100) + '%%'; }
+                    else if (cell.status === 'in_progress') { cls = 'cell-pending'; txt = '...'; }
+                    html += '<td class="' + cls + '">' + txt + '</td>';
+                });
+                html += '</tr>';
+            });
+            html += '</tbody></table>';
+            document.getElementById('progress-content').innerHTML = html;
+        }
+
+        async function showQuizDetail(quizId, quizTitle) {
+            document.getElementById('progress-title').textContent = 'Quiz: ' + quizTitle;
+            document.getElementById('progress-stats').innerHTML = '';
+            document.getElementById('progress-content').innerHTML = '<div class="loading">Laden...</div>';
+
+            try {
+                const resp = await fetch(API_BASE + '/quiz/' + encodeURIComponent(quizId) + '/detail');
+                if (!resp.ok) throw new Error('Fehler beim Laden');
+                const data = await resp.json();
+                renderQuizDetail(data);
+            } catch (e) {
+                document.getElementById('progress-content').innerHTML = '<div class="error">' + e.message + '</div>';
+            }
+        }
+
+        function renderQuizDetail(data) {
+            if (!data.questions || data.questions.length === 0) {
+                document.getElementById('progress-content').innerHTML = '<div class="empty">Keine Fragen in diesem Quiz.</div>';
+                return;
+            }
+            if (!data.students || data.students.length === 0) {
+                document.getElementById('progress-content').innerHTML = '<div class="empty">Noch keine Teilnehmer.</div>';
+                return;
+            }
+
+            // Stats
+            let totalStudents = data.students.length;
+            let completed = data.students.filter(s => s.completed).length;
+            let passed = data.students.filter(s => s.passed).length;
+            document.getElementById('progress-stats').innerHTML =
+                '<div class="stat"><div class="stat-value">' + totalStudents + '</div><div class="stat-label">Teilnehmer</div></div>' +
+                '<div class="stat"><div class="stat-value">' + data.questions.length + '</div><div class="stat-label">Fragen</div></div>' +
+                '<div class="stat"><div class="stat-value">' + completed + '</div><div class="stat-label">Abgeschlossen</div></div>' +
+                '<div class="stat"><div class="stat-value">' + passed + '</div><div class="stat-label">Bestanden</div></div>';
+
+            // Back button + Detail table
+            let html = '<button class="btn btn-cancel" onclick="backToOverview()" style="margin-bottom:12px;">← Zurück zur Übersicht</button>';
+            html += '<table class="heatmap"><thead><tr><th>Schüler</th>';
+            data.questions.forEach((q, i) => {
+                html += '<th title="' + q.text.replace(/"/g, '&quot;') + '">F' + (i+1) + '</th>';
+            });
+            html += '<th>Gesamt</th></tr></thead><tbody>';
+
+            data.students.forEach(student => {
+                html += '<tr><td class="student-id">' + student.student_id + '</td>';
+                data.questions.forEach(q => {
+                    const correct = student.answers && student.answers[q.id];
+                    if (correct === true) {
+                        html += '<td class="cell-passed">✓</td>';
+                    } else if (correct === false) {
+                        html += '<td class="cell-failed">✗</td>';
+                    } else {
+                        html += '<td class="cell-none">-</td>';
+                    }
+                });
+                // Total score
+                if (student.total_score !== null && student.total_score !== undefined) {
+                    const cls = student.passed ? 'cell-passed' : 'cell-failed';
+                    html += '<td class="' + cls + '">' + Math.round(student.total_score * 100) + '%%</td>';
+                } else {
+                    html += '<td class="cell-none">-</td>';
+                }
+                html += '</tr>';
+            });
+            html += '</tbody></table>';
+            document.getElementById('progress-content').innerHTML = html;
+        }
+
+        function backToOverview() {
+            if (currentDistId) {
+                showProgress(currentDistId, document.getElementById('progress-title').textContent.replace('Quiz: ', ''));
+            } else {
+                closeProgressModal();
+            }
+        }
+
+        function closeProgressModal() {
+            document.getElementById('progress-modal').classList.remove('show');
+            currentDistId = null;
         }
 
         async function deleteStudent(id) {
@@ -659,11 +846,9 @@ func (s *classesService) exchangeCode(ctx context.Context, code string) (*OIDCTo
 	tokenURL := s.config.OIDC.Issuer + "/konnect/v1/token"
 
 	data := url.Values{
-		"grant_type":    {"authorization_code"},
-		"code":          {code},
-		"redirect_uri":  {s.config.OIDC.RedirectURL},
-		"client_id":     {s.config.OIDC.ClientID},
-		"client_secret": {s.config.OIDC.ClientSecret},
+		"grant_type":   {"authorization_code"},
+		"code":         {code},
+		"redirect_uri": {s.config.OIDC.RedirectURL},
 	}
 
 	req, err := http.NewRequestWithContext(ctx, "POST", tokenURL, strings.NewReader(data.Encode()))
@@ -671,6 +856,8 @@ func (s *classesService) exchangeCode(ctx context.Context, code string) (*OIDCTo
 		return nil, fmt.Errorf("create request: %w", err)
 	}
 	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	// OpenCloud requires client_secret_basic (HTTP Basic Auth)
+	req.SetBasicAuth(s.config.OIDC.ClientID, s.config.OIDC.ClientSecret)
 
 	client := &http.Client{Timeout: 10 * time.Second}
 	resp, err := client.Do(req)

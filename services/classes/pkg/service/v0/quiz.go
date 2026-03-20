@@ -174,6 +174,13 @@ func (s *classesService) ServeQuizV2(w http.ResponseWriter, r *http.Request) {
 		studentID = "anonymous"
 	}
 
+	// Check if student already completed this quiz
+	existingResult, _ := s.store.GetQuizResult(ctx, quizID, studentID)
+	if existingResult != nil && existingResult.IsCompleted {
+		s.renderQuizCompleted(w, quiz.Title, existingResult)
+		return
+	}
+
 	// Generate submit token
 	submitToken, err := s.generateQuizLaunchToken(studentID, quizID, "")
 	if err != nil {
@@ -317,6 +324,59 @@ func (s *classesService) SubmitQuizV2(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// renderQuizCompleted shows a page indicating the quiz was already completed.
+func (s *classesService) renderQuizCompleted(w http.ResponseWriter, quizTitle string, result *db.QuizResult) {
+	scorePercent := 0.0
+	if result.ScoreScaled != nil {
+		scorePercent = *result.ScoreScaled * 100
+	}
+	passed := result.IsPassed != nil && *result.IsPassed
+
+	statusText := "Nicht bestanden"
+	statusClass := "failed"
+	if passed {
+		statusText = "Bestanden"
+		statusClass = "passed"
+	}
+
+	html := fmt.Sprintf(`<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quiz bereits abgeschlossen</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: system-ui, sans-serif; background: #f5f5f5; min-height: 100vh; display: flex; align-items: center; justify-content: center; }
+        .container { background: white; padding: 40px; border-radius: 12px; box-shadow: 0 4px 20px rgba(0,0,0,0.1); text-align: center; max-width: 400px; }
+        h1 { color: #333; margin-bottom: 8px; font-size: 24px; }
+        .subtitle { color: #666; margin-bottom: 24px; }
+        .result { padding: 20px; border-radius: 8px; margin-bottom: 24px; }
+        .result.passed { background: #d4edda; color: #155724; }
+        .result.failed { background: #f8d7da; color: #721c24; }
+        .score { font-size: 48px; font-weight: bold; }
+        .status { font-size: 18px; margin-top: 8px; }
+        .back-link { color: #007bff; text-decoration: none; }
+        .back-link:hover { text-decoration: underline; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h1>%s</h1>
+        <p class="subtitle">Du hast dieses Quiz bereits abgeschlossen.</p>
+        <div class="result %s">
+            <div class="score">%.0f%%</div>
+            <div class="status">%s</div>
+        </div>
+        <a href="/portal" class="back-link">Zurück zum Portal</a>
+    </div>
+</body>
+</html>`, quizTitle, statusClass, scorePercent, statusText)
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Write([]byte(html))
+}
+
 // ServeQuizAssets serves static quiz assets (quiz.js, quiz.css).
 // GET /portal/static/{filename}
 func (s *classesService) ServeQuizAssets(w http.ResponseWriter, r *http.Request) {
@@ -409,4 +469,123 @@ func (s *classesService) AdminListQuizzesV2(w http.ResponseWriter, r *http.Reque
 
 	render.Status(r, http.StatusOK)
 	render.JSON(w, r, summaries)
+}
+
+// AdminGetQuizDetail returns per-question results for a specific quiz.
+// Shows ALL students of the distribution, enriched with their results.
+func (s *classesService) AdminGetQuizDetail(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	quizID := chi.URLParam(r, "quizId")
+
+	// Get quiz
+	quiz, err := s.store.GetQuiz(ctx, quizID)
+	if err != nil || quiz == nil {
+		render.Status(r, http.StatusNotFound)
+		render.JSON(w, r, map[string]string{"error": "quiz not found"})
+		return
+	}
+
+	// Parse quiz JSON to get questions
+	var quizDef QuizDefinition
+	if err := json.Unmarshal([]byte(quiz.QuizJSON), &quizDef); err != nil {
+		s.logger.Error().Err(err).Msg("failed to parse quiz JSON")
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{"error": "quiz data corrupt"})
+		return
+	}
+
+	// Build question info list
+	var questions []db.QuestionInfo
+	for _, q := range quizDef.Questions {
+		questions = append(questions, db.QuestionInfo{
+			ID:   fmt.Sprintf("q_%d", q.ID),
+			Text: q.Text,
+		})
+	}
+
+	// Get ALL students of this distribution (from shares)
+	shares, err := s.store.GetDistributionShares(ctx, quiz.DistributionID)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("failed to get distribution shares")
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{"error": "failed to get students"})
+		return
+	}
+
+	// Get all results for this quiz (to enrich)
+	results, err := s.store.GetQuizResultsByQuiz(ctx, quizID)
+	if err != nil {
+		s.logger.Error().Err(err).Msg("failed to get quiz results")
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{"error": "failed to get results"})
+		return
+	}
+
+	// Build result lookup map
+	resultMap := make(map[string]*db.QuizResult)
+	for _, result := range results {
+		resultMap[result.StudentID] = result
+	}
+
+	// Build per-student detail - start with ALL students from shares
+	var students []db.StudentQuizDetail
+	for _, share := range shares {
+		detail := db.StudentQuizDetail{
+			StudentID: share.StudentID,
+			Completed: false,
+			Answers:   make(map[string]bool),
+		}
+
+		// Enrich with result if exists
+		if result, ok := resultMap[share.StudentID]; ok {
+			detail.Completed = result.IsCompleted
+			detail.TotalScore = result.ScoreScaled
+			detail.Passed = result.IsPassed
+
+			// Parse response data and check each answer
+			if result.ResponseData != "" {
+				var responses map[string]interface{}
+				if err := json.Unmarshal([]byte(result.ResponseData), &responses); err == nil {
+					// Check each question
+					for _, q := range quizDef.Questions {
+						qKey := fmt.Sprintf("q_%d", q.ID)
+						if answer, ok := responses[qKey]; ok {
+							// Check if answer is correct
+							correct := checkAnswerCorrect(&q, answer)
+							detail.Answers[qKey] = correct
+						}
+					}
+				}
+			}
+		}
+
+		students = append(students, detail)
+	}
+
+	render.Status(r, http.StatusOK)
+	render.JSON(w, r, db.QuizDetailProgress{
+		QuizID:    quizID,
+		QuizTitle: quiz.Title,
+		Questions: questions,
+		Students:  students,
+	})
+}
+
+// checkAnswerCorrect checks if a single answer is correct.
+func checkAnswerCorrect(q *Question, answer interface{}) bool {
+	answerStr := fmt.Sprintf("%v", answer)
+
+	switch q.Type {
+	case "multiple-choice":
+		// Answer is index of selected option
+		idx := 0
+		fmt.Sscanf(answerStr, "%d", &idx)
+		if idx >= 0 && idx < len(q.Options) {
+			return q.Options[idx].Correct
+		}
+	case "text-input":
+		// Compare with solution (case-insensitive)
+		return strings.EqualFold(strings.TrimSpace(answerStr), strings.TrimSpace(q.Solution))
+	}
+	return false
 }

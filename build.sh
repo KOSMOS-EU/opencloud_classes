@@ -66,14 +66,15 @@ load_config() {
 #=============================================================================
 
 build_backend() {
-    log_step "Building Go Backend"
+    log_step "Building Go Backend (Alpine/musl)"
     cd "${SCRIPT_DIR}/services/classes"
 
-    # Build binary (CGO enabled for sqlite3)
-    go build \
-        -ldflags="-s -w -X main.Version=${VERSION} -X main.BuildTime=${BUILD_TIME}" \
-        -o classes \
-        ./cmd/classes
+    # Build binary in Alpine container (CGO enabled for sqlite3, musl-linked)
+    podman run --rm -v "$(pwd)":/app:ro -w /app golang:1.23-alpine sh -c \
+        "apk add --no-cache gcc musl-dev sqlite-dev >/dev/null 2>&1 && \
+         CGO_ENABLED=1 go build -ldflags='-s -w -X main.Version=${VERSION} -X main.BuildTime=${BUILD_TIME}' \
+         -o /tmp/classes ./cmd/classes && cat /tmp/classes" > classes
+    chmod +x classes
 
     log_info "Backend build complete"
 }
@@ -111,6 +112,7 @@ build_portal() {
 build_local() {
     log_step "Local Build"
     build_backend
+    build_portal
     build_webapps
     log_info "All local builds complete"
 }

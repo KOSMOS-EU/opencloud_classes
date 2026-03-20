@@ -35,7 +35,7 @@
         <a
           v-for="quiz in (assignment.quizzes || [])"
           :key="quiz.id"
-          :href="`/portal/quiz/v2/${quiz.id}`"
+          :href="`/portal/quiz/v2/${quiz.id}?token=${quiz.launch_token || ''}`"
           class="open-btn quiz-btn"
         >
           Quiz
@@ -52,6 +52,7 @@ interface QuizInfo {
   id: string
   title: string
   type: string
+  launch_token?: string
 }
 
 interface Assignment {

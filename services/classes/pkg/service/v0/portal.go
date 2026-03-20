@@ -142,10 +142,17 @@ func (s *classesService) GetAssignments(w http.ResponseWriter, r *http.Request) 
 		}
 
 		for _, quiz := range quizzes {
+			// Generate launch token for this student+quiz combination
+			launchToken, err := s.generateQuizLaunchToken(studentID, quiz.ID, share.ID)
+			if err != nil {
+				s.logger.Warn().Err(err).Msg("failed to generate quiz launch token")
+				launchToken = ""
+			}
 			assignment.Quizzes = append(assignment.Quizzes, db.QuizInfo{
-				ID:    quiz.ID,
-				Title: quiz.Title,
-				Type:  quiz.Type,
+				ID:          quiz.ID,
+				Title:       quiz.Title,
+				Type:        quiz.Type,
+				LaunchToken: launchToken,
 			})
 		}
 	}

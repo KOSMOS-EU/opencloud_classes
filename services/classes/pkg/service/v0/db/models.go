@@ -48,9 +48,10 @@ type Assignment struct {
 
 // QuizInfo represents basic quiz information for display.
 type QuizInfo struct {
-	ID    string `json:"id"`
-	Title string `json:"title"`
-	Type  string `json:"type"`
+	ID          string `json:"id"`
+	Title       string `json:"title"`
+	Type        string `json:"type"`
+	LaunchToken string `json:"launch_token,omitempty"`
 }
 
 // QuizResult represents a student's result on a quiz.
@@ -97,6 +98,29 @@ type ProgressCell struct {
 	Status       string   `json:"status"` // "not_started", "in_progress", "completed", "passed", "failed"
 	Score        *float64 `json:"score,omitempty"`
 	AttemptCount int      `json:"attempt_count"`
+}
+
+// QuizDetailProgress represents per-question results for a single quiz.
+type QuizDetailProgress struct {
+	QuizID    string                 `json:"quiz_id"`
+	QuizTitle string                 `json:"quiz_title"`
+	Questions []QuestionInfo         `json:"questions"`
+	Students  []StudentQuizDetail    `json:"students"`
+}
+
+// QuestionInfo represents a question in the quiz detail view.
+type QuestionInfo struct {
+	ID   string `json:"id"`
+	Text string `json:"text"`
+}
+
+// StudentQuizDetail represents one student's per-question results.
+type StudentQuizDetail struct {
+	StudentID   string            `json:"student_id"`
+	Completed   bool              `json:"completed"`
+	TotalScore  *float64          `json:"total_score,omitempty"`
+	Passed      *bool             `json:"passed,omitempty"`
+	Answers     map[string]bool   `json:"answers"` // question_id -> correct
 }
 
 // Quiz represents a quiz definition stored in the database.

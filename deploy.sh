@@ -125,6 +125,11 @@ sync_code() {
     log_info "Copying binary to ${REMOTE_HOST}:${REMOTE_BINARY}..."
     scp "${LOCAL_BINARY}" "${REMOTE_HOST}:${REMOTE_BINARY}"
 
+    # Copy portal to data volume (mounted into container)
+    log_info "Deploying portal to ${DATAPATH}/portal/..."
+    ssh "${REMOTE_HOST}" "rm -rf ${DATAPATH}/portal && mkdir -p ${DATAPATH}/portal"
+    scp -r "${SCRIPT_DIR}/services/classes/portal/dist" "${REMOTE_HOST}:${DATAPATH}/portal/"
+
     # Copy web apps to OpenCloud apps volume (from DIST: APPS_VOLUME)
     # web-class-deployer -> classes (app name in OpenCloud)
     log_info "Deploying web-class-deployer to ${APPS_VOLUME}/classes/..."
@@ -210,7 +215,7 @@ CLASSES_OIDC_ISSUER=https://${HOST}
 CLASSES_OIDC_CLIENT_ID=classes
 CLASSES_OIDC_REDIRECT_URL=https://classes.brandis.eu/portal/admin/callback
 CLASSES_SESSION_SECRET=classes-admin-session-secret-32chars
-CLASSES_ADMIN_GROUP=classes-admins
+CLASSES_ADMIN_GROUP=Classes
 ENVEOF"
 
     # Add secrets from opencloud config (avoids hardcoding)
@@ -220,11 +225,14 @@ ENVEOF"
     ssh "${REMOTE_HOST}" "awk '/- id: classes/{found=1} found && /secret:/{print \"CLASSES_OIDC_CLIENT_SECRET=\"\$2; exit}' /data/config/opencloud.yaml >> /tmp/classes.env"
 
     # Start container with env-file
+    # Mount local binary and portal for devel mode (overrides image files)
     log_info "Starting container..."
     ssh "${REMOTE_HOST}" "podman run -d \
         --name ${CONTAINER_NAME} \
         --network opencloud_full_opencloud-net \
         -v opencloud_full_classes-data:/app/data \
+        -v ${DATAPATH}/${BINARY_TARGET}:/app/classes:ro \
+        -v ${DATAPATH}/portal/dist:/app/portal/dist:ro \
         -p 9180:9180 -p 9181:9181 \
         --env-file /tmp/classes.env \
         --label traefik.enable=true \

@@ -97,6 +97,7 @@ func NewService(opts ...Option) (Service, error) {
 			})
 
 			// Quiz endpoints - quiz data from DB
+			// No auth needed - student ID comes from launch token in URL
 			r.Route("/quiz/v2", func(r chi.Router) {
 				r.Get("/{quizId}", svc.ServeQuizV2)
 				r.Post("/{quizId}/submit", svc.SubmitQuizV2)
@@ -131,6 +132,7 @@ func NewService(opts ...Option) (Service, error) {
 					r.Get("/api/progress", svc.AdminGetProgress)
 					r.Get("/api/progress/export", svc.AdminExportProgress)
 					r.Get("/api/quizzes", svc.AdminListQuizzesV2)
+					r.Get("/api/quiz/{quizId}/detail", svc.AdminGetQuizDetail)
 				})
 			})
 
