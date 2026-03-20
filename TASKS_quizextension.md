@@ -43,13 +43,13 @@
 
 - [x] **T6** `sqlite.go` - Schema
   - [x] T6.1 `quizzes` Tabelle erstellen
-  - [ ] T6.2 `quiz_results` anpassen (quiz_id statt quiz_activity_id) - DEFERRED: QuizActivity bleibt parallel
+  - [x] T6.2 `quiz_results` angepasst (quiz_id statt quiz_activity_id)
   - [x] T6.3 Migration schreiben (CREATE TABLE IF NOT EXISTS)
-  - [ ] T6.4 `quiz_activities` Tabelle entfernen - DEFERRED: Koexistenz für Übergang
+  - [x] T6.4 `quiz_activities` Tabelle entfernt
 
 - [x] **T7** `models.go` - Structs
-  - [x] T7.1 `Quiz` struct (neu, neben QuizActivity)
-  - [ ] T7.2 `QuizResult` struct anpassen - DEFERRED: nutzt weiterhin quiz_activity_id
+  - [x] T7.1 `Quiz` struct
+  - [x] T7.2 `QuizResult` struct angepasst (QuizID statt QuizActivityID)
 
 - [x] **T8** `sqlite.go` - CRUD
   - [x] T8.1 `CreateQuiz()`

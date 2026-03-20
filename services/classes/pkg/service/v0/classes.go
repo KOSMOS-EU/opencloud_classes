@@ -316,11 +316,7 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 
 	// Create quiz records for each quiz
 	if len(req.Quizzes) > 0 {
-		// New architecture: store quizzes once per distribution
 		s.createQuizzes(ctx, classID, req.Quizzes)
-
-		// Legacy: also create quiz activities per student (for backwards compatibility)
-		s.createQuizActivities(ctx, classID, shares, req.Quizzes)
 	}
 
 	response := ShareWithClassResponse{
@@ -488,74 +484,6 @@ func (s *classesService) createQuizzes(ctx context.Context, classID string, quiz
 				Str("file", quiz.File).
 				Str("type", quizType).
 				Msg("created quiz (v2 architecture)")
-		}
-	}
-}
-
-// createQuizActivities creates quiz activity records for each quiz file (legacy).
-// Each student gets their own quiz activity linked to their share.
-func (s *classesService) createQuizActivities(ctx context.Context, classID string, shares []*StudentShareInfo, quizzes []QuizInput) {
-	// Get all shares from the database to get the share IDs
-	dbShares, err := s.store.GetDistributionShares(ctx, classID)
-	if err != nil {
-		s.logger.Error().Err(err).Str("classId", classID).Msg("failed to get distribution shares for quiz creation")
-		return
-	}
-
-	// Map student IDs to share IDs
-	shareIDMap := make(map[string]string)
-	for _, share := range dbShares {
-		shareIDMap[share.StudentID] = share.ID
-	}
-
-	for _, quiz := range quizzes {
-		// Set defaults
-		quizType := quiz.Type
-		if quizType == "" {
-			quizType = "multiple-choice"
-		}
-
-		title := quiz.Title
-		if title == "" {
-			// Extract title from filename (remove .quiz extension)
-			title = strings.TrimSuffix(quiz.File, ".quiz")
-		}
-
-		passingScore := quiz.PassingScore
-		if passingScore <= 0 {
-			passingScore = 0.6
-		}
-
-		// Create a quiz activity for each student share
-		for _, shareInfo := range shares {
-			shareID, ok := shareIDMap[shareInfo.StudentID]
-			if !ok {
-				s.logger.Warn().Str("studentId", shareInfo.StudentID).Msg("share ID not found for student")
-				continue
-			}
-
-			quizActivity := &db.QuizActivity{
-				ID:                  uuid.New().String(),
-				ClassDistributionID: classID,
-				StudentShareID:      shareID,
-				QuizFile:            quiz.File,
-				QuizType:            quizType,
-				Title:               title,
-				PassingScore:        passingScore,
-			}
-
-			if err := s.store.CreateQuizActivity(ctx, quizActivity); err != nil {
-				s.logger.Error().Err(err).
-					Str("studentId", shareInfo.StudentID).
-					Str("quizFile", quiz.File).
-					Msg("failed to create quiz activity")
-			} else {
-				s.logger.Info().
-					Str("quizId", quizActivity.ID).
-					Str("studentId", shareInfo.StudentID).
-					Str("quizFile", quiz.File).
-					Msg("created quiz activity")
-			}
 		}
 	}
 }

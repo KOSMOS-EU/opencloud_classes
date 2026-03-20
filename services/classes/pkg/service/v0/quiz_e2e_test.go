@@ -416,42 +416,44 @@ func TestE2E_MultipleStudentsProgress(t *testing.T) {
 		store.SaveShare(ctx, share)
 	}
 
-	// Create quiz activity (legacy architecture for progress tracking)
-	activity := &db.QuizActivity{
-		ID:                  "quiz-activity-1",
-		ClassDistributionID: "progress-dist",
-		StudentShareID:      "share-alice", // Linked to first student's share
-		QuizFile:            "test.quiz",
-		QuizType:            "multiple-choice",
-		Title:               "Progress Quiz",
-		PassingScore:        0.5,
+	// Create quiz
+	quiz := &db.Quiz{
+		ID:             "quiz-1",
+		DistributionID: "progress-dist",
+		Filename:       "test.quiz",
+		Title:          "Progress Quiz",
+		Type:           "multiple-choice",
+		PassingScore:   0.5,
+		QuizJSON:       `{"title":"Progress Quiz","questions":[]}`,
+		RendererHTML:   "<html></html>",
+		SourceHash:     "hash",
 	}
-	store.CreateQuizActivity(ctx, activity)
+	store.CreateQuiz(ctx, quiz)
 
 	// Alice: 100% (passed)
 	aliceScore := 1.0
 	alicePassed := true
 	store.CreateOrUpdateQuizResult(ctx, &db.QuizResult{
-		ID:             "result-alice",
-		QuizActivityID: "quiz-activity-1",
-		StudentID:      "alice",
-		ScoreScaled:    &aliceScore,
-		IsPassed:       &alicePassed,
-		IsCompleted:    true,
-		AttemptCount:   1,
+		ID:          "result-alice",
+		QuizID:      "quiz-1",
+		StudentID:   "alice",
+		ScoreScaled: &aliceScore,
+		IsPassed:    &alicePassed,
+		IsCompleted: true,
+		AttemptCount: 1,
 	})
 
 	// Bob: 33% (failed)
 	bobScore := 0.33
 	bobPassed := false
 	store.CreateOrUpdateQuizResult(ctx, &db.QuizResult{
-		ID:             "result-bob",
-		QuizActivityID: "quiz-activity-1",
-		StudentID:      "bob",
-		ScoreScaled:    &bobScore,
-		IsPassed:       &bobPassed,
-		IsCompleted:    true,
-		AttemptCount:   2,
+		ID:          "result-bob",
+		QuizID:      "quiz-1",
+		StudentID:   "bob",
+		ScoreScaled: &bobScore,
+		IsPassed:    &bobPassed,
+		IsCompleted: true,
+		AttemptCount: 2,
 	})
 
 	// Charlie: not started (no result)

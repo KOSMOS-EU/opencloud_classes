@@ -67,27 +67,10 @@ func (s *SQLiteStore) migrate() error {
 	CREATE INDEX IF NOT EXISTS idx_shares_distribution ON student_shares(class_distribution_id);
 	CREATE INDEX IF NOT EXISTS idx_distributions_instructor ON class_distributions(instructor_id);
 
-	-- Quiz activities within distributions
-	CREATE TABLE IF NOT EXISTS quiz_activities (
-		id TEXT PRIMARY KEY,
-		class_distribution_id TEXT NOT NULL,
-		student_share_id TEXT NOT NULL,
-		quiz_file TEXT NOT NULL,
-		quiz_type TEXT NOT NULL,
-		title TEXT NOT NULL,
-		passing_score REAL DEFAULT 0.6,
-		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
-		FOREIGN KEY (class_distribution_id) REFERENCES class_distributions(id) ON DELETE CASCADE,
-		FOREIGN KEY (student_share_id) REFERENCES student_shares(id) ON DELETE CASCADE
-	);
-
-	CREATE INDEX IF NOT EXISTS idx_quiz_activities_distribution ON quiz_activities(class_distribution_id);
-	CREATE INDEX IF NOT EXISTS idx_quiz_activities_share ON quiz_activities(student_share_id);
-
 	-- Quiz results per student
 	CREATE TABLE IF NOT EXISTS quiz_results (
 		id TEXT PRIMARY KEY,
-		quiz_activity_id TEXT NOT NULL,
+		quiz_id TEXT NOT NULL,
 		student_id TEXT NOT NULL,
 		score_scaled REAL,
 		is_passed BOOLEAN,
@@ -96,15 +79,15 @@ func (s *SQLiteStore) migrate() error {
 		response_data TEXT,
 		first_attempt_at TIMESTAMP,
 		last_attempt_at TIMESTAMP,
-		UNIQUE(quiz_activity_id, student_id),
-		FOREIGN KEY (quiz_activity_id) REFERENCES quiz_activities(id) ON DELETE CASCADE,
+		UNIQUE(quiz_id, student_id),
+		FOREIGN KEY (quiz_id) REFERENCES quizzes(id) ON DELETE CASCADE,
 		FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
 	);
 
-	CREATE INDEX IF NOT EXISTS idx_quiz_results_activity ON quiz_results(quiz_activity_id);
+	CREATE INDEX IF NOT EXISTS idx_quiz_results_quiz ON quiz_results(quiz_id);
 	CREATE INDEX IF NOT EXISTS idx_quiz_results_student ON quiz_results(student_id);
 
-	-- New quizzes table: One quiz per distribution (not per student)
+	-- Quizzes table: One quiz per distribution (not per student)
 	-- Stores parsed quiz data and renderer HTML from deployer
 	CREATE TABLE IF NOT EXISTS quizzes (
 		id TEXT PRIMARY KEY,
@@ -399,134 +382,38 @@ func (s *SQLiteStore) ListAllDistributions(ctx context.Context) ([]*ClassDistrib
 	return distributions, rows.Err()
 }
 
-// === Quiz Activity Methods ===
-
-// CreateQuizActivity creates a new quiz activity.
-func (s *SQLiteStore) CreateQuizActivity(ctx context.Context, quiz *QuizActivity) error {
-	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO quiz_activities (id, class_distribution_id, student_share_id, quiz_file, quiz_type, title, passing_score)
-		VALUES (?, ?, ?, ?, ?, ?, ?)`,
-		quiz.ID, quiz.ClassDistributionID, quiz.StudentShareID, quiz.QuizFile, quiz.QuizType, quiz.Title, quiz.PassingScore)
-	return err
-}
-
-// GetQuizActivity retrieves a quiz activity by ID.
-func (s *SQLiteStore) GetQuizActivity(ctx context.Context, id string) (*QuizActivity, error) {
-	var quiz QuizActivity
-	err := s.db.QueryRowContext(ctx,
-		`SELECT id, class_distribution_id, student_share_id, quiz_file, quiz_type, title, passing_score, created_at
-		FROM quiz_activities WHERE id = ?`, id).Scan(
-		&quiz.ID, &quiz.ClassDistributionID, &quiz.StudentShareID, &quiz.QuizFile,
-		&quiz.QuizType, &quiz.Title, &quiz.PassingScore, &quiz.CreatedAt)
-	if err == sql.ErrNoRows {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, err
-	}
-	return &quiz, nil
-}
-
-// GetQuizzesByShareID retrieves all quiz activities for a student share.
-func (s *SQLiteStore) GetQuizzesByShareID(ctx context.Context, shareID string) ([]*QuizActivity, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, class_distribution_id, student_share_id, quiz_file, quiz_type, title, passing_score, created_at
-		FROM quiz_activities WHERE student_share_id = ? ORDER BY created_at`,
-		shareID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var quizzes []*QuizActivity
-	for rows.Next() {
-		var quiz QuizActivity
-		if err := rows.Scan(&quiz.ID, &quiz.ClassDistributionID, &quiz.StudentShareID, &quiz.QuizFile,
-			&quiz.QuizType, &quiz.Title, &quiz.PassingScore, &quiz.CreatedAt); err != nil {
-			return nil, err
-		}
-		quizzes = append(quizzes, &quiz)
-	}
-	return quizzes, rows.Err()
-}
-
-// GetQuizzesByDistributionID retrieves all quiz activities for a distribution.
-func (s *SQLiteStore) GetQuizzesByDistributionID(ctx context.Context, distributionID string) ([]*QuizActivity, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, class_distribution_id, student_share_id, quiz_file, quiz_type, title, passing_score, created_at
-		FROM quiz_activities WHERE class_distribution_id = ? ORDER BY created_at`,
-		distributionID)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var quizzes []*QuizActivity
-	for rows.Next() {
-		var quiz QuizActivity
-		if err := rows.Scan(&quiz.ID, &quiz.ClassDistributionID, &quiz.StudentShareID, &quiz.QuizFile,
-			&quiz.QuizType, &quiz.Title, &quiz.PassingScore, &quiz.CreatedAt); err != nil {
-			return nil, err
-		}
-		quizzes = append(quizzes, &quiz)
-	}
-	return quizzes, rows.Err()
-}
-
-// ListAllQuizActivities returns all quiz activities (for admin).
-func (s *SQLiteStore) ListAllQuizActivities(ctx context.Context) ([]*QuizActivity, error) {
-	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, class_distribution_id, student_share_id, quiz_file, quiz_type, title, passing_score, created_at
-		FROM quiz_activities ORDER BY created_at DESC`)
-	if err != nil {
-		return nil, err
-	}
-	defer rows.Close()
-
-	var quizzes []*QuizActivity
-	for rows.Next() {
-		var quiz QuizActivity
-		if err := rows.Scan(&quiz.ID, &quiz.ClassDistributionID, &quiz.StudentShareID, &quiz.QuizFile,
-			&quiz.QuizType, &quiz.Title, &quiz.PassingScore, &quiz.CreatedAt); err != nil {
-			return nil, err
-		}
-		quizzes = append(quizzes, &quiz)
-	}
-	return quizzes, rows.Err()
-}
-
 // === Quiz Result Methods ===
 
 // CreateOrUpdateQuizResult creates or updates a quiz result.
 func (s *SQLiteStore) CreateOrUpdateQuizResult(ctx context.Context, result *QuizResult) error {
 	_, err := s.db.ExecContext(ctx,
-		`INSERT INTO quiz_results (id, quiz_activity_id, student_id, score_scaled, is_passed, is_completed, attempt_count, response_data, first_attempt_at, last_attempt_at)
+		`INSERT INTO quiz_results (id, quiz_id, student_id, score_scaled, is_passed, is_completed, attempt_count, response_data, first_attempt_at, last_attempt_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-		ON CONFLICT(quiz_activity_id, student_id) DO UPDATE SET
+		ON CONFLICT(quiz_id, student_id) DO UPDATE SET
 			score_scaled = excluded.score_scaled,
 			is_passed = excluded.is_passed,
 			is_completed = excluded.is_completed,
 			attempt_count = excluded.attempt_count,
 			response_data = excluded.response_data,
 			last_attempt_at = excluded.last_attempt_at`,
-		result.ID, result.QuizActivityID, result.StudentID, result.ScoreScaled,
+		result.ID, result.QuizID, result.StudentID, result.ScoreScaled,
 		result.IsPassed, result.IsCompleted, result.AttemptCount, result.ResponseData,
 		result.FirstAttemptAt, result.LastAttemptAt)
 	return err
 }
 
 // GetQuizResult retrieves a quiz result for a student.
-func (s *SQLiteStore) GetQuizResult(ctx context.Context, quizActivityID, studentID string) (*QuizResult, error) {
+func (s *SQLiteStore) GetQuizResult(ctx context.Context, quizID, studentID string) (*QuizResult, error) {
 	var result QuizResult
 	var scoreScaled sql.NullFloat64
 	var isPassed sql.NullBool
 	var firstAttemptTime, lastAttemptTime sql.NullTime
 
 	err := s.db.QueryRowContext(ctx,
-		`SELECT id, quiz_activity_id, student_id, score_scaled, is_passed, is_completed, attempt_count, response_data, first_attempt_at, last_attempt_at
-		FROM quiz_results WHERE quiz_activity_id = ? AND student_id = ?`,
-		quizActivityID, studentID).Scan(
-		&result.ID, &result.QuizActivityID, &result.StudentID, &scoreScaled,
+		`SELECT id, quiz_id, student_id, score_scaled, is_passed, is_completed, attempt_count, response_data, first_attempt_at, last_attempt_at
+		FROM quiz_results WHERE quiz_id = ? AND student_id = ?`,
+		quizID, studentID).Scan(
+		&result.ID, &result.QuizID, &result.StudentID, &scoreScaled,
 		&isPassed, &result.IsCompleted, &result.AttemptCount, &result.ResponseData,
 		&firstAttemptTime, &lastAttemptTime)
 
@@ -553,12 +440,12 @@ func (s *SQLiteStore) GetQuizResult(ctx context.Context, quizActivityID, student
 	return &result, nil
 }
 
-// GetQuizResultsByActivity retrieves all results for a quiz activity.
-func (s *SQLiteStore) GetQuizResultsByActivity(ctx context.Context, quizActivityID string) ([]*QuizResult, error) {
+// GetQuizResultsByQuiz retrieves all results for a quiz.
+func (s *SQLiteStore) GetQuizResultsByQuiz(ctx context.Context, quizID string) ([]*QuizResult, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, quiz_activity_id, student_id, score_scaled, is_passed, is_completed, attempt_count, response_data, first_attempt_at, last_attempt_at
-		FROM quiz_results WHERE quiz_activity_id = ?`,
-		quizActivityID)
+		`SELECT id, quiz_id, student_id, score_scaled, is_passed, is_completed, attempt_count, response_data, first_attempt_at, last_attempt_at
+		FROM quiz_results WHERE quiz_id = ?`,
+		quizID)
 	if err != nil {
 		return nil, err
 	}
@@ -571,7 +458,7 @@ func (s *SQLiteStore) GetQuizResultsByActivity(ctx context.Context, quizActivity
 		var isPassed sql.NullBool
 		var firstAttemptTime, lastAttemptTime sql.NullTime
 
-		if err := rows.Scan(&result.ID, &result.QuizActivityID, &result.StudentID, &scoreScaled,
+		if err := rows.Scan(&result.ID, &result.QuizID, &result.StudentID, &scoreScaled,
 			&isPassed, &result.IsCompleted, &result.AttemptCount, &result.ResponseData,
 			&firstAttemptTime, &lastAttemptTime); err != nil {
 			return nil, err
@@ -598,7 +485,7 @@ func (s *SQLiteStore) GetQuizResultsByActivity(ctx context.Context, quizActivity
 // GetQuizResultsByStudent retrieves all results for a student.
 func (s *SQLiteStore) GetQuizResultsByStudent(ctx context.Context, studentID string) ([]*QuizResult, error) {
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT id, quiz_activity_id, student_id, score_scaled, is_passed, is_completed, attempt_count, response_data, first_attempt_at, last_attempt_at
+		`SELECT id, quiz_id, student_id, score_scaled, is_passed, is_completed, attempt_count, response_data, first_attempt_at, last_attempt_at
 		FROM quiz_results WHERE student_id = ?`,
 		studentID)
 	if err != nil {
@@ -613,7 +500,7 @@ func (s *SQLiteStore) GetQuizResultsByStudent(ctx context.Context, studentID str
 		var isPassed sql.NullBool
 		var firstAttemptTime, lastAttemptTime sql.NullTime
 
-		if err := rows.Scan(&result.ID, &result.QuizActivityID, &result.StudentID, &scoreScaled,
+		if err := rows.Scan(&result.ID, &result.QuizID, &result.StudentID, &scoreScaled,
 			&isPassed, &result.IsCompleted, &result.AttemptCount, &result.ResponseData,
 			&firstAttemptTime, &lastAttemptTime); err != nil {
 			return nil, err
@@ -777,41 +664,24 @@ func (s *SQLiteStore) DeleteQuizzesByDistribution(ctx context.Context, distribut
 }
 
 // GetProgressMatrix returns the progress matrix for the admin heatmap.
-// Supports both legacy (quiz_activities) and v2 (quizzes) architecture.
 func (s *SQLiteStore) GetProgressMatrix(ctx context.Context, distributionID string) (*ProgressMatrix, error) {
-	// Query quizzes from BOTH tables using UNION
-	// - quiz_activities: legacy per-student quizzes
-	// - quizzes: v2 per-distribution quizzes
 	var quizQuery string
 	var quizArgs []interface{}
 
 	if distributionID != "" {
 		quizQuery = `
-			SELECT id, title, quiz_type, class_distribution_id, dist_title, created_at FROM (
-				SELECT qa.id, qa.title, qa.quiz_type, qa.class_distribution_id, cd.title as dist_title, qa.created_at
-				FROM quiz_activities qa
-				JOIN class_distributions cd ON qa.class_distribution_id = cd.id
-				WHERE qa.class_distribution_id = ?
-				UNION ALL
-				SELECT q.id, q.title, q.type as quiz_type, q.distribution_id as class_distribution_id, cd.title as dist_title, q.created_at
-				FROM quizzes q
-				JOIN class_distributions cd ON q.distribution_id = cd.id
-				WHERE q.distribution_id = ?
-			) combined
-			ORDER BY created_at`
-		quizArgs = []interface{}{distributionID, distributionID}
+			SELECT q.id, q.title, q.type as quiz_type, q.distribution_id, cd.title as dist_title, q.created_at
+			FROM quizzes q
+			JOIN class_distributions cd ON q.distribution_id = cd.id
+			WHERE q.distribution_id = ?
+			ORDER BY q.created_at`
+		quizArgs = []interface{}{distributionID}
 	} else {
 		quizQuery = `
-			SELECT id, title, quiz_type, class_distribution_id, dist_title, created_at FROM (
-				SELECT qa.id, qa.title, qa.quiz_type, qa.class_distribution_id, cd.title as dist_title, qa.created_at
-				FROM quiz_activities qa
-				JOIN class_distributions cd ON qa.class_distribution_id = cd.id
-				UNION ALL
-				SELECT q.id, q.title, q.type as quiz_type, q.distribution_id as class_distribution_id, cd.title as dist_title, q.created_at
-				FROM quizzes q
-				JOIN class_distributions cd ON q.distribution_id = cd.id
-			) combined
-			ORDER BY created_at`
+			SELECT q.id, q.title, q.type as quiz_type, q.distribution_id, cd.title as dist_title, q.created_at
+			FROM quizzes q
+			JOIN class_distributions cd ON q.distribution_id = cd.id
+			ORDER BY q.created_at`
 	}
 
 	// Get quizzes from both tables
@@ -898,13 +768,11 @@ func (s *SQLiteStore) GetProgressMatrix(ctx context.Context, distributionID stri
 		}
 	}
 
-	// Get all results from both legacy (quiz_activities) and v2 (quizzes) architectures
-	// The quiz_activity_id field stores either a quiz_activity ID or a quiz ID (v2)
+	// Get all results
 	resultRows, err := s.db.QueryContext(ctx,
-		`SELECT qr.quiz_activity_id, qr.student_id, qr.score_scaled, qr.is_passed, qr.is_completed, qr.attempt_count
+		`SELECT qr.quiz_id, qr.student_id, qr.score_scaled, qr.is_passed, qr.is_completed, qr.attempt_count
 		FROM quiz_results qr
-		WHERE qr.quiz_activity_id IN (SELECT id FROM quiz_activities)
-		   OR qr.quiz_activity_id IN (SELECT id FROM quizzes)`)
+		WHERE qr.quiz_id IN (SELECT id FROM quizzes)`)
 	if err != nil {
 		return nil, err
 	}

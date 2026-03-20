@@ -53,22 +53,10 @@ type QuizInfo struct {
 	Type  string `json:"type"`
 }
 
-// QuizActivity represents an interactive quiz within a distribution.
-type QuizActivity struct {
-	ID                  string    `json:"id"`
-	ClassDistributionID string    `json:"class_distribution_id"`
-	StudentShareID      string    `json:"student_share_id"`
-	QuizFile            string    `json:"quiz_file"`
-	QuizType            string    `json:"quiz_type"`
-	Title               string    `json:"title"`
-	PassingScore        float64   `json:"passing_score"`
-	CreatedAt           time.Time `json:"created_at"`
-}
-
 // QuizResult represents a student's result on a quiz.
 type QuizResult struct {
-	ID             string     `json:"id"`
-	QuizActivityID string     `json:"quiz_activity_id"`
+	ID     string `json:"id"`
+	QuizID string `json:"quiz_id"`
 	StudentID      string     `json:"student_id"`
 	ScoreScaled    *float64   `json:"score_scaled,omitempty"`
 	IsPassed       *bool      `json:"is_passed,omitempty"`

@@ -128,9 +128,16 @@ func (s *classesService) GetAssignments(w http.ResponseWriter, r *http.Request) 
 
 	// Enrich assignments with quiz information
 	for _, assignment := range assignments {
-		quizzes, err := s.store.GetQuizzesByShareID(ctx, assignment.ID)
+		// Get the share to find the distribution ID
+		share, err := s.store.GetShare(ctx, assignment.ID)
+		if err != nil || share == nil {
+			continue
+		}
+
+		// Get quizzes for this distribution
+		quizzes, err := s.store.GetQuizzesByDistribution(ctx, share.ClassDistributionID)
 		if err != nil {
-			s.logger.Warn().Err(err).Str("shareId", assignment.ID).Msg("failed to get quizzes for share")
+			s.logger.Warn().Err(err).Str("distributionId", share.ClassDistributionID).Msg("failed to get quizzes for distribution")
 			continue
 		}
 
@@ -138,7 +145,7 @@ func (s *classesService) GetAssignments(w http.ResponseWriter, r *http.Request) 
 			assignment.Quizzes = append(assignment.Quizzes, db.QuizInfo{
 				ID:    quiz.ID,
 				Title: quiz.Title,
-				Type:  quiz.QuizType,
+				Type:  quiz.Type,
 			})
 		}
 	}

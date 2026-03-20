@@ -28,14 +28,7 @@ type Store interface {
 	GetDistributionShares(ctx context.Context, distributionID string) ([]*StudentShare, error)
 	RevokeDistributionShares(ctx context.Context, distributionID string) error
 
-	// Quiz Activity operations (legacy - per student)
-	CreateQuizActivity(ctx context.Context, quiz *QuizActivity) error
-	GetQuizActivity(ctx context.Context, id string) (*QuizActivity, error)
-	GetQuizzesByShareID(ctx context.Context, shareID string) ([]*QuizActivity, error)
-	GetQuizzesByDistributionID(ctx context.Context, distributionID string) ([]*QuizActivity, error)
-	ListAllQuizActivities(ctx context.Context) ([]*QuizActivity, error)
-
-	// Quiz operations (new architecture - per distribution)
+	// Quiz operations (per distribution)
 	CreateQuiz(ctx context.Context, quiz *Quiz) error
 	GetQuiz(ctx context.Context, id string) (*Quiz, error)
 	GetQuizzesByDistribution(ctx context.Context, distributionID string) ([]*Quiz, error)
@@ -45,8 +38,8 @@ type Store interface {
 
 	// Quiz Result operations
 	CreateOrUpdateQuizResult(ctx context.Context, result *QuizResult) error
-	GetQuizResult(ctx context.Context, quizActivityID, studentID string) (*QuizResult, error)
-	GetQuizResultsByActivity(ctx context.Context, quizActivityID string) ([]*QuizResult, error)
+	GetQuizResult(ctx context.Context, quizID, studentID string) (*QuizResult, error)
+	GetQuizResultsByQuiz(ctx context.Context, quizID string) ([]*QuizResult, error)
 	GetQuizResultsByStudent(ctx context.Context, studentID string) ([]*QuizResult, error)
 
 	// Progress operations

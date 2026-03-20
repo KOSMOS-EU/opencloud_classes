@@ -96,21 +96,10 @@ func NewService(opts ...Option) (Service, error) {
 				r.Get("/assignments", svc.GetAssignments)
 			})
 
-			// LTI endpoints for quiz integration
-			r.Route("/lti", func(r chi.Router) {
-				r.Use(svc.portalAuthMiddleware)
-				r.Get("/launch/{quizId}", svc.LTILaunch)
-				r.Post("/result", svc.LTIResult)
-			})
-
-			// Quiz renderer endpoints (legacy)
-			r.Route("/quiz", func(r chi.Router) {
-				r.Get("/{quizType}/{quizId}", svc.RenderQuiz)
-				r.Post("/{quizId}/submit", svc.SubmitQuiz)
-
-				// New quiz architecture (v2) - quiz data from DB
-				r.Get("/v2/{quizId}", svc.ServeQuizV2)
-				r.Post("/v2/{quizId}/submit", svc.SubmitQuizV2)
+			// Quiz endpoints - quiz data from DB
+			r.Route("/quiz/v2", func(r chi.Router) {
+				r.Get("/{quizId}", svc.ServeQuizV2)
+				r.Post("/{quizId}/submit", svc.SubmitQuizV2)
 			})
 
 			// Static assets for quiz rendering
@@ -141,8 +130,7 @@ func NewService(opts ...Option) (Service, error) {
 					// Progress/Heatmap API
 					r.Get("/api/progress", svc.AdminGetProgress)
 					r.Get("/api/progress/export", svc.AdminExportProgress)
-					r.Get("/api/quizzes", svc.AdminListQuizzes)
-					r.Get("/api/quizzes/v2", svc.AdminListQuizzesV2)
+					r.Get("/api/quizzes", svc.AdminListQuizzesV2)
 				})
 			})
 
