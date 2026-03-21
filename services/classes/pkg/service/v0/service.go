@@ -11,6 +11,7 @@ import (
 	"github.com/go-chi/chi/v5/middleware"
 	"github.com/go-chi/cors"
 	"github.com/go-chi/render"
+	"github.com/pion/webrtc/v3"
 	"github.com/rs/zerolog"
 
 	"github.com/nuTechnologies/opencloud_classes/pkg/auth"
@@ -48,8 +49,9 @@ func NewService(opts ...Option) (Service, error) {
 	m.Use(middleware.Recoverer)
 	m.Use(render.SetContentType(render.ContentTypeJSON))
 
-	// Initialize screencast manager
-	screencastMgr := screencast.NewManager(nil, options.Logger)
+	// Initialize screencast manager with config
+	screencastConfig := buildScreencastConfig(options.Config)
+	screencastMgr := screencast.NewManager(screencastConfig, options.Logger)
 
 	svc := &classesService{
 		logger:            options.Logger,
@@ -376,4 +378,36 @@ func getClientIP(r *http.Request) string {
 		return r.RemoteAddr
 	}
 	return ip
+}
+
+// buildScreencastConfig creates a screencast.Config from the main config.
+func buildScreencastConfig(cfg *config.Config) *screencast.Config {
+	scConfig := &screencast.Config{
+		UDPPortMin: cfg.Screencast.UDPPortMin,
+		UDPPortMax: cfg.Screencast.UDPPortMax,
+		PublicIP:   cfg.Screencast.PublicIP,
+	}
+
+	// Parse STUN servers
+	if cfg.Screencast.STUNServers != "" {
+		for _, server := range strings.Split(cfg.Screencast.STUNServers, ",") {
+			server = strings.TrimSpace(server)
+			if server != "" {
+				scConfig.ICEServers = append(scConfig.ICEServers, webrtc.ICEServer{
+					URLs: []string{server},
+				})
+			}
+		}
+	}
+
+	// Add TURN server if configured
+	if cfg.Screencast.TURNServer != "" {
+		scConfig.ICEServers = append(scConfig.ICEServers, webrtc.ICEServer{
+			URLs:       []string{cfg.Screencast.TURNServer},
+			Username:   cfg.Screencast.TURNUser,
+			Credential: cfg.Screencast.TURNSecret,
+		})
+	}
+
+	return scConfig
 }

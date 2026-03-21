@@ -39,6 +39,9 @@ type Config struct {
 	// Quiz templates catalog
 	QuizTemplates QuizTemplates `yaml:"quiz_templates"`
 
+	// Screencast configuration
+	Screencast Screencast `yaml:"screencast"`
+
 	// Public URL for generating share links
 	PublicURL string `yaml:"public_url" env:"CLASSES_PUBLIC_URL" desc:"Public URL for OpenCloud (used in share links)"`
 
@@ -124,4 +127,16 @@ type API struct {
 // QuizTemplates defines the quiz template catalog configuration.
 type QuizTemplates struct {
 	SharePath string `yaml:"share_path" env:"CLASSES_QUIZ_TEMPLATES_SHARE" desc:"Path to the quiz templates share in OpenCloud (e.g., /Quiz-Templates). Empty = templates disabled."`
+}
+
+// Screencast defines the WebRTC screencast configuration.
+type Screencast struct {
+	Enabled     bool   `yaml:"enabled" env:"CLASSES_SCREENCAST_ENABLED" desc:"Enable screencast/screen sharing feature."`
+	UDPPortMin  uint16 `yaml:"udp_port_min" env:"CLASSES_SCREENCAST_UDP_PORT_MIN" desc:"Minimum UDP port for WebRTC media (default: 10000)."`
+	UDPPortMax  uint16 `yaml:"udp_port_max" env:"CLASSES_SCREENCAST_UDP_PORT_MAX" desc:"Maximum UDP port for WebRTC media (default: 20000)."`
+	PublicIP    string `yaml:"public_ip" env:"CLASSES_SCREENCAST_PUBLIC_IP" desc:"Public IP for WebRTC ICE candidates (auto-detected if empty)."`
+	STUNServers string `yaml:"stun_servers" env:"CLASSES_SCREENCAST_STUN_SERVERS" desc:"Comma-separated STUN server URLs (default: stun:stun.l.google.com:19302)."`
+	TURNServer  string `yaml:"turn_server" env:"CLASSES_SCREENCAST_TURN_SERVER" desc:"TURN server URL (e.g., turn:turn.example.com:3478)."`
+	TURNUser    string `yaml:"turn_user" env:"CLASSES_SCREENCAST_TURN_USER" desc:"TURN server username."`
+	TURNSecret  string `yaml:"turn_secret" env:"CLASSES_SCREENCAST_TURN_SECRET" desc:"TURN server password/secret."`
 }

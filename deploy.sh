@@ -221,6 +221,10 @@ CLASSES_OIDC_CLIENT_ID=classes
 CLASSES_OIDC_REDIRECT_URL=https://classes.brandis.eu/portal/admin/callback
 CLASSES_SESSION_SECRET=classes-admin-session-secret-32chars
 CLASSES_ADMIN_GROUP=Classes
+CLASSES_SCREENCAST_ENABLED=true
+CLASSES_SCREENCAST_UDP_PORT_MIN=10000
+CLASSES_SCREENCAST_UDP_PORT_MAX=20000
+CLASSES_SCREENCAST_PUBLIC_IP=87.121.229.130
 ENVEOF"
 
     # Add secrets from opencloud config (avoids hardcoding)
@@ -240,6 +244,7 @@ ENVEOF"
         -v ${DATAPATH}/portal/dist:/app/portal/dist:ro \
         -v ${DATAPATH}/static:/app/static:ro \
         -p 9180:9180 -p 9181:9181 \
+        -p 10000-20000:10000-20000/udp \
         --env-file /tmp/classes.env \
         --label traefik.enable=true \
         --label 'traefik.http.routers.classes.rule=Host(\`classes.brandis.eu\`)' \

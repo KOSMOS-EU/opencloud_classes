@@ -14,14 +14,25 @@ import (
 type Config struct {
 	// ICEServers is a list of STUN/TURN servers for NAT traversal.
 	ICEServers []webrtc.ICEServer
+
+	// UDPPortMin is the minimum UDP port for WebRTC media.
+	UDPPortMin uint16
+
+	// UDPPortMax is the maximum UDP port for WebRTC media.
+	UDPPortMax uint16
+
+	// PublicIP is the public IP to advertise for ICE candidates.
+	// If empty, Pion will auto-detect.
+	PublicIP string
 }
 
 // Manager handles WebRTC rooms and peer connections.
 type Manager struct {
-	config *Config
-	rooms  map[string]*Room
-	mu     sync.RWMutex
-	logger zerolog.Logger
+	config    *Config
+	webrtcAPI *webrtc.API
+	rooms     map[string]*Room
+	mu        sync.RWMutex
+	logger    zerolog.Logger
 }
 
 // Room represents an active screencast session.
@@ -55,10 +66,39 @@ func NewManager(config *Config, logger zerolog.Logger) *Manager {
 		}
 	}
 
+	// Default port range if not configured
+	if config.UDPPortMin == 0 {
+		config.UDPPortMin = 10000
+	}
+	if config.UDPPortMax == 0 {
+		config.UDPPortMax = 20000
+	}
+
+	// Create SettingEngine with port range
+	settingEngine := webrtc.SettingEngine{}
+	settingEngine.SetEphemeralUDPPortRange(config.UDPPortMin, config.UDPPortMax)
+
+	// Set NAT 1:1 IP mapping if public IP is configured
+	if config.PublicIP != "" {
+		settingEngine.SetNAT1To1IPs([]string{config.PublicIP}, webrtc.ICECandidateTypeHost)
+	}
+
+	// Create WebRTC API with custom settings
+	webrtcAPI := webrtc.NewAPI(webrtc.WithSettingEngine(settingEngine))
+
+	l := logger.With().Str("component", "screencast").Logger()
+	l.Info().
+		Uint16("udp_port_min", config.UDPPortMin).
+		Uint16("udp_port_max", config.UDPPortMax).
+		Str("public_ip", config.PublicIP).
+		Int("ice_servers", len(config.ICEServers)).
+		Msg("screencast manager initialized")
+
 	return &Manager{
-		config: config,
-		rooms:  make(map[string]*Room),
-		logger: logger.With().Str("component", "screencast").Logger(),
+		config:    config,
+		webrtcAPI: webrtcAPI,
+		rooms:     make(map[string]*Room),
+		logger:    l,
 	}
 }
 
@@ -107,6 +147,11 @@ func (m *Manager) GetWebRTCConfig() webrtc.Configuration {
 	return webrtc.Configuration{
 		ICEServers: m.config.ICEServers,
 	}
+}
+
+// NewPeerConnection creates a new peer connection with the configured port range.
+func (m *Manager) NewPeerConnection() (*webrtc.PeerConnection, error) {
+	return m.webrtcAPI.NewPeerConnection(m.GetWebRTCConfig())
 }
 
 // Close shuts down the manager and all rooms.
