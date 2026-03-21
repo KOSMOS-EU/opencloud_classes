@@ -40,6 +40,15 @@
         >
           Quiz
         </a>
+        <a
+          v-if="assignment.screencast_room_code"
+          :href="`/portal/screencast/${assignment.screencast_room_code}`"
+          class="open-btn screen-btn"
+          :class="{ 'live': assignment.screencast_active }"
+        >
+          <span v-if="assignment.screencast_active" class="live-indicator"></span>
+          Screen
+        </a>
       </div>
     </div>
   </div>
@@ -64,6 +73,8 @@ interface Assignment {
   expires_at: string
   instructor_name?: string
   quizzes?: QuizInfo[]
+  screencast_room_code?: string
+  screencast_active?: boolean
 }
 
 const props = defineProps<{
@@ -199,5 +210,44 @@ function formatDate(dateStr: string): string {
 
 .quiz-btn:hover {
   background-color: #7B1FA2;
+}
+
+.screen-btn {
+  background-color: #E91E63;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.screen-btn:hover {
+  background-color: #C2185B;
+}
+
+.screen-btn.live {
+  animation: pulse 2s infinite;
+}
+
+.live-indicator {
+  width: 8px;
+  height: 8px;
+  background: #fff;
+  border-radius: 50%;
+  animation: blink 1s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(233, 30, 99, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(233, 30, 99, 0);
+  }
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.3;
+  }
 }
 </style>

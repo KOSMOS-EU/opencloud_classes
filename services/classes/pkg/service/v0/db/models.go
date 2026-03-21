@@ -36,14 +36,16 @@ type StudentShare struct {
 
 // Assignment represents an assignment as seen by a student.
 type Assignment struct {
-	ID             string     `json:"id"`
-	Title          string     `json:"title"`
-	ShareLink      string     `json:"share_link"`
-	WebDAVLink     string     `json:"webdav_link"`
-	CreatedAt      time.Time  `json:"created_at"`
-	ExpiresAt      time.Time  `json:"expires_at"`
-	InstructorName string     `json:"instructor_name,omitempty"`
-	Quizzes        []QuizInfo `json:"quizzes,omitempty"`
+	ID                 string     `json:"id"`
+	Title              string     `json:"title"`
+	ShareLink          string     `json:"share_link"`
+	WebDAVLink         string     `json:"webdav_link"`
+	CreatedAt          time.Time  `json:"created_at"`
+	ExpiresAt          time.Time  `json:"expires_at"`
+	InstructorName     string     `json:"instructor_name,omitempty"`
+	Quizzes            []QuizInfo `json:"quizzes,omitempty"`
+	ScreencastRoomCode string     `json:"screencast_room_code,omitempty"`
+	ScreencastActive   bool       `json:"screencast_active,omitempty"`
 }
 
 // QuizInfo represents basic quiz information for display.
@@ -121,6 +123,18 @@ type StudentQuizDetail struct {
 	TotalScore  *float64          `json:"total_score,omitempty"`
 	Passed      *bool             `json:"passed,omitempty"`
 	Answers     map[string]bool   `json:"answers"` // question_id -> correct
+}
+
+// ScreencastRoom represents a screencast session for a distribution.
+type ScreencastRoom struct {
+	ID             string     `json:"id"`
+	DistributionID string     `json:"distributionId"`
+	RoomCode       string     `json:"roomCode"`
+	InstructorID   string     `json:"instructorId"`
+	IsActive       bool       `json:"isActive"`
+	CreatedAt      time.Time  `json:"createdAt"`
+	StartedAt      *time.Time `json:"startedAt,omitempty"`
+	EndedAt        *time.Time `json:"endedAt,omitempty"`
 }
 
 // Quiz represents a quiz definition stored in the database.

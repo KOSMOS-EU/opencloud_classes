@@ -126,7 +126,7 @@ func (s *classesService) GetAssignments(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Enrich assignments with quiz information
+	// Enrich assignments with quiz and screencast information
 	for _, assignment := range assignments {
 		// Get the share to find the distribution ID
 		share, err := s.store.GetShare(ctx, assignment.ID)
@@ -138,22 +138,30 @@ func (s *classesService) GetAssignments(w http.ResponseWriter, r *http.Request) 
 		quizzes, err := s.store.GetQuizzesByDistribution(ctx, share.ClassDistributionID)
 		if err != nil {
 			s.logger.Warn().Err(err).Str("distributionId", share.ClassDistributionID).Msg("failed to get quizzes for distribution")
-			continue
+		} else {
+			for _, quiz := range quizzes {
+				// Generate launch token for this student+quiz combination
+				launchToken, err := s.generateQuizLaunchToken(studentID, quiz.ID, share.ID)
+				if err != nil {
+					s.logger.Warn().Err(err).Msg("failed to generate quiz launch token")
+					launchToken = ""
+				}
+				assignment.Quizzes = append(assignment.Quizzes, db.QuizInfo{
+					ID:          quiz.ID,
+					Title:       quiz.Title,
+					Type:        quiz.Type,
+					LaunchToken: launchToken,
+				})
+			}
 		}
 
-		for _, quiz := range quizzes {
-			// Generate launch token for this student+quiz combination
-			launchToken, err := s.generateQuizLaunchToken(studentID, quiz.ID, share.ID)
-			if err != nil {
-				s.logger.Warn().Err(err).Msg("failed to generate quiz launch token")
-				launchToken = ""
-			}
-			assignment.Quizzes = append(assignment.Quizzes, db.QuizInfo{
-				ID:          quiz.ID,
-				Title:       quiz.Title,
-				Type:        quiz.Type,
-				LaunchToken: launchToken,
-			})
+		// Get screencast room for this distribution
+		screencastRoom, err := s.store.GetScreencastRoomByDistribution(ctx, share.ClassDistributionID)
+		if err != nil {
+			s.logger.Debug().Err(err).Str("distributionId", share.ClassDistributionID).Msg("no screencast room for distribution")
+		} else if screencastRoom != nil {
+			assignment.ScreencastRoomCode = screencastRoom.RoomCode
+			assignment.ScreencastActive = screencastRoom.IsActive
 		}
 	}
 
@@ -342,11 +350,13 @@ type AdminStudentInfo struct {
 
 // AdminDistributionInfo is the response for listing distributions with share count.
 type AdminDistributionInfo struct {
-	ID           string `json:"id"`
-	Title        string `json:"title"`
-	InstructorID string `json:"instructor_id"`
-	ShareCount   int    `json:"share_count"`
-	CreatedAt    int64  `json:"created_at"`
+	ID                 string `json:"id"`
+	Title              string `json:"title"`
+	InstructorID       string `json:"instructor_id"`
+	ShareCount         int    `json:"share_count"`
+	CreatedAt          int64  `json:"created_at"`
+	ScreencastRoomCode string `json:"screencast_room_code,omitempty"`
+	ScreencastActive   bool   `json:"screencast_active,omitempty"`
 }
 
 // AdminListStudents returns all students (for admin UI).
@@ -416,17 +426,26 @@ func (s *classesService) AdminListDistributions(w http.ResponseWriter, r *http.R
 		return
 	}
 
-	// Get share counts for each distribution
+	// Get share counts and screencast info for each distribution
 	var result []AdminDistributionInfo
 	for _, dist := range distributions {
 		shares, _ := s.store.GetDistributionShares(ctx, dist.ID)
-		result = append(result, AdminDistributionInfo{
+		info := AdminDistributionInfo{
 			ID:           dist.ID,
 			Title:        dist.Title,
 			InstructorID: dist.InstructorID,
 			ShareCount:   len(shares),
 			CreatedAt:    dist.CreatedAt.Unix(),
-		})
+		}
+
+		// Check for screencast room
+		screencastRoom, err := s.store.GetScreencastRoomByDistribution(ctx, dist.ID)
+		if err == nil && screencastRoom != nil {
+			info.ScreencastRoomCode = screencastRoom.RoomCode
+			info.ScreencastActive = screencastRoom.IsActive
+		}
+
+		result = append(result, info)
 	}
 
 	render.Status(r, http.StatusOK)

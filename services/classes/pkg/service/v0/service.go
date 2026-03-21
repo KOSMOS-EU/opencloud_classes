@@ -16,6 +16,7 @@ import (
 	"github.com/nuTechnologies/opencloud_classes/pkg/auth"
 	"github.com/nuTechnologies/opencloud_classes/pkg/config"
 	"github.com/nuTechnologies/opencloud_classes/pkg/reva"
+	"github.com/nuTechnologies/opencloud_classes/pkg/screencast"
 	"github.com/nuTechnologies/opencloud_classes/pkg/service/v0/db"
 )
 
@@ -26,11 +27,12 @@ type Service interface {
 
 // classesService implements the Service interface.
 type classesService struct {
-	logger  zerolog.Logger
-	config  *config.Config
-	mux     *chi.Mux
-	store   db.Store
-	storage reva.Storage
+	logger            zerolog.Logger
+	config            *config.Config
+	mux               *chi.Mux
+	store             db.Store
+	storage           reva.Storage
+	screencastManager *screencast.Manager
 }
 
 // NewService returns a new service implementation.
@@ -46,12 +48,16 @@ func NewService(opts ...Option) (Service, error) {
 	m.Use(middleware.Recoverer)
 	m.Use(render.SetContentType(render.ContentTypeJSON))
 
+	// Initialize screencast manager
+	screencastMgr := screencast.NewManager(nil, options.Logger)
+
 	svc := &classesService{
-		logger:  options.Logger,
-		config:  options.Config,
-		mux:     m,
-		store:   options.Store,
-		storage: options.Storage,
+		logger:            options.Logger,
+		config:            options.Config,
+		mux:               m,
+		store:             options.Store,
+		storage:           options.Storage,
+		screencastManager: screencastMgr,
 	}
 
 	// Mount routes
@@ -105,6 +111,12 @@ func NewService(opts ...Option) (Service, error) {
 
 			// Static assets for quiz rendering
 			r.Get("/static/{filename}", svc.ServeQuizAssets)
+
+			// Screencast API
+			r.Route("/api/screencast", func(r chi.Router) {
+				r.Use(svc.portalAuthMiddleware)
+				r.Get("/{roomCode}", svc.GetScreencastStatus)
+			})
 
 			// Admin OIDC authentication
 			r.Route("/admin", func(r chi.Router) {
@@ -161,6 +173,17 @@ func NewService(opts ...Option) (Service, error) {
 					})
 				}
 			}
+		})
+
+		// WebSocket endpoints for screencast
+		r.Route("/ws/screencast/{roomCode}", func(r chi.Router) {
+			// Caster (teacher) - requires OIDC auth
+			r.Group(func(r chi.Router) {
+				r.Use(svc.userTokenMiddleware)
+				r.Get("/cast", svc.HandleScreencastCast)
+			})
+			// Viewer (student) - no strict auth, student ID from query param
+			r.Get("/view", svc.HandleScreencastView)
 		})
 
 		// Redirect root to portal

@@ -94,6 +94,17 @@
           <option :value="720">1 Monat</option>
         </select>
       </div>
+
+      <div class="form-group checkbox-group">
+        <label class="checkbox-label">
+          <input
+            type="checkbox"
+            v-model="formState.enableScreencast"
+          />
+          <span>Bildschirmübertragung aktivieren</span>
+        </label>
+        <span class="checkbox-hint">Erstellt einen Raum-Code für Live-Bildschirmfreigabe</span>
+      </div>
     </div>
   </div>
 </template>
@@ -136,6 +147,7 @@ interface PreviewResponse {
 interface FormState {
   taskName: string
   expirationHours: number
+  enableScreencast: boolean
 }
 
 export default defineComponent({
@@ -379,5 +391,30 @@ export default defineComponent({
   background: rgba(33, 150, 243, 0.1);
   border-radius: 4px;
   font-size: 13px;
+}
+
+.checkbox-group {
+  margin-top: 8px;
+}
+
+.checkbox-label {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  cursor: pointer;
+  font-weight: 500;
+}
+
+.checkbox-label input[type="checkbox"] {
+  width: 18px;
+  height: 18px;
+  cursor: pointer;
+}
+
+.checkbox-hint {
+  font-size: 12px;
+  opacity: 0.7;
+  margin-top: 4px;
+  margin-left: 26px;
 }
 </style>

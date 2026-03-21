@@ -45,6 +45,14 @@ type Store interface {
 	// Progress operations
 	GetProgressMatrix(ctx context.Context, distributionID string) (*ProgressMatrix, error)
 
+	// Screencast room operations
+	CreateScreencastRoom(ctx context.Context, room *ScreencastRoom) error
+	GetScreencastRoom(ctx context.Context, id string) (*ScreencastRoom, error)
+	GetScreencastRoomByCode(ctx context.Context, roomCode string) (*ScreencastRoom, error)
+	GetScreencastRoomByDistribution(ctx context.Context, distributionID string) (*ScreencastRoom, error)
+	UpdateScreencastRoomActive(ctx context.Context, roomCode string, isActive bool) error
+	DeleteScreencastRoom(ctx context.Context, id string) error
+
 	// Lifecycle
 	Close() error
 }

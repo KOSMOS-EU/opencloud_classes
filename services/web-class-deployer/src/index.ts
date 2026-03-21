@@ -84,7 +84,7 @@ export default defineWebApplication({
       return response.json()
     }
 
-    const createShares = async (storageId: string, resourcePath: string, title: string, expirationHours: number, quizzes?: QuizInfo[]) => {
+    const createShares = async (storageId: string, resourcePath: string, title: string, expirationHours: number, quizzes?: QuizInfo[], enableScreencast?: boolean) => {
       let response: Response
       try {
         response = await fetch(`${classesApiUrl}/share`, {
@@ -98,7 +98,8 @@ export default defineWebApplication({
             resource_path: resourcePath,
             title,
             expiration_hours: expirationHours,
-            quizzes: quizzes || []
+            quizzes: quizzes || [],
+            enable_screencast: enableScreencast || false
           })
         })
       } catch (e: any) {
@@ -128,7 +129,8 @@ export default defineWebApplication({
         // Shared state that the modal component will update
         const formState = reactive({
           taskName: preview.suggestedTaskName,
-          expirationHours: 72
+          expirationHours: 72,
+          enableScreencast: false
         })
 
         dispatchModal({
@@ -141,10 +143,13 @@ export default defineWebApplication({
           confirmText: 'Verteilen',
           onConfirm: async () => {
             try {
-              const result = await createShares(storageId, resourcePath, formState.taskName, formState.expirationHours, preview.quizzes)
+              const result = await createShares(storageId, resourcePath, formState.taskName, formState.expirationHours, preview.quizzes, formState.enableScreencast)
               let desc = `${result.studentCount} Schüler können jetzt auf ihre Ordner zugreifen`
               if (preview.quizzes && preview.quizzes.length > 0) {
                 desc += ` (${preview.quizzes.length} Quiz${preview.quizzes.length > 1 ? 'zes' : ''} verknüpft)`
+              }
+              if (result.roomCode) {
+                desc += ` - Screencast-Code: ${result.roomCode}`
               }
               showMessage({
                 title: 'Erfolgreich verteilt',

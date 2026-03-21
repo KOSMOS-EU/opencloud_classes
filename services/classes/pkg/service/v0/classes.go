@@ -19,6 +19,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/nuTechnologies/opencloud_classes/pkg/reva"
+	"github.com/nuTechnologies/opencloud_classes/pkg/screencast"
 	"github.com/nuTechnologies/opencloud_classes/pkg/service/v0/db"
 )
 
@@ -39,12 +40,13 @@ type PreviewResponse struct {
 
 // ShareWithClassRequest is the request body for sharing with a class.
 type ShareWithClassRequest struct {
-	StorageID       string      `json:"storage_id"`
-	ResourceID      string      `json:"resource_id"`
-	ResourcePath    string      `json:"resource_path"` // Alternative: direct path to folder
-	ExpirationHours int         `json:"expiration_hours,omitempty"`
-	Title           string      `json:"title,omitempty"`
-	Quizzes         []QuizInput `json:"quizzes,omitempty"` // Quiz files detected by deployer
+	StorageID        string      `json:"storage_id"`
+	ResourceID       string      `json:"resource_id"`
+	ResourcePath     string      `json:"resource_path"` // Alternative: direct path to folder
+	ExpirationHours  int         `json:"expiration_hours,omitempty"`
+	Title            string      `json:"title,omitempty"`
+	Quizzes          []QuizInput `json:"quizzes,omitempty"` // Quiz files detected by deployer
+	EnableScreencast bool        `json:"enable_screencast,omitempty"` // Enable screen sharing for this distribution
 }
 
 // QuizInput represents a quiz file detected by the deployer.
@@ -76,6 +78,7 @@ type ShareWithClassResponse struct {
 	ClassID      string              `json:"classId"`
 	StudentCount int                 `json:"studentCount"`
 	Shares       []*StudentShareInfo `json:"shares"`
+	RoomCode     string              `json:"roomCode,omitempty"` // Screencast room code if enabled
 }
 
 // StudentShareInfo contains share information for a student.
@@ -361,6 +364,25 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// Create screencast room if enabled
+	var roomCode string
+	if req.EnableScreencast {
+		roomCode = screencast.GenerateRoomCode()
+		room := &db.ScreencastRoom{
+			ID:             uuid.New().String(),
+			DistributionID: classID,
+			RoomCode:       roomCode,
+			InstructorID:   instructor,
+			IsActive:       false,
+		}
+		if err := s.store.CreateScreencastRoom(ctx, room); err != nil {
+			s.logger.Warn().Err(err).Msg("failed to create screencast room")
+			roomCode = "" // Don't fail the whole request
+		} else {
+			s.logger.Info().Str("roomCode", roomCode).Str("classId", classID).Msg("screencast room created")
+		}
+	}
+
 	// Create "class" subfolder for student folders
 	classRef := reva.StorageRef{
 		StorageID: req.StorageID,
@@ -395,6 +417,12 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 	sharesFileContent.WriteString("---\n\n")
 	sharesFileContent.WriteString(fmt.Sprintf("**Fortschritt einsehen:** %s\n", progressURL))
 
+	// Add screencast room code if enabled
+	if roomCode != "" {
+		screencastURL := fmt.Sprintf("%s/portal/screencast/%s", s.config.PublicURL, roomCode)
+		sharesFileContent.WriteString(fmt.Sprintf("**Bildschirmübertragung:** %s (Code: %s)\n", screencastURL, roomCode))
+	}
+
 	// Write SHARES.md using storage
 	sharesFileRef := reva.StorageRef{StorageID: req.StorageID, Path: filepath.Join(resourcePath, "SHARES.md")}
 	if err := s.storage.WriteFile(ctx, sharesFileRef, []byte(sharesFileContent.String())); err != nil {
@@ -410,6 +438,7 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 		ClassID:      classID,
 		StudentCount: len(shares),
 		Shares:       shares,
+		RoomCode:     roomCode,
 	}
 
 	render.Status(r, http.StatusOK)

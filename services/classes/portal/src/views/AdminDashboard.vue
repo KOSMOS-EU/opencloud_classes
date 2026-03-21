@@ -77,6 +77,7 @@
             <th>Instructor</th>
             <th>Shares</th>
             <th>Created</th>
+            <th>Aktionen</th>
           </tr>
         </thead>
         <tbody>
@@ -85,6 +86,21 @@
             <td>{{ dist.instructor_id }}</td>
             <td>{{ dist.share_count }}</td>
             <td>{{ formatDate(dist.created_at) }}</td>
+            <td class="actions-cell">
+              <button class="action-btn progress-btn" @click="viewDistributionProgress(dist.id)">
+                Fortschritt
+              </button>
+              <a
+                v-if="dist.screencast_room_code"
+                :href="`/portal/screencast/${dist.screencast_room_code}/cast`"
+                class="action-btn screen-btn"
+                :class="{ 'live': dist.screencast_active }"
+                target="_blank"
+              >
+                <span v-if="dist.screencast_active" class="live-indicator"></span>
+                Screen
+              </a>
+            </td>
           </tr>
         </tbody>
       </table>
@@ -388,6 +404,12 @@ function handleLogout() {
   router.push('/portal/admin/login')
 }
 
+function viewDistributionProgress(distributionId: string) {
+  selectedDistribution.value = distributionId
+  activeTab.value = 'progress'
+  loadProgress()
+}
+
 function openPasswordModal(studentId: string) {
   passwordModal.show = true
   passwordModal.studentId = studentId
@@ -608,6 +630,53 @@ async function handleDeleteStudent() {
 
 .action-btn.delete-btn:hover {
   background: var(--oc-role-error-hover);
+}
+
+.action-btn.progress-btn {
+  background: #2196F3;
+}
+
+.action-btn.progress-btn:hover {
+  background: #1976D2;
+}
+
+.action-btn.screen-btn {
+  background: #E91E63;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  text-decoration: none;
+}
+
+.action-btn.screen-btn:hover {
+  background: #C2185B;
+}
+
+.action-btn.screen-btn.live {
+  animation: pulse 2s infinite;
+}
+
+.screen-btn .live-indicator {
+  width: 8px;
+  height: 8px;
+  background: #fff;
+  border-radius: 50%;
+  animation: blink 1s infinite;
+}
+
+@keyframes pulse {
+  0%, 100% {
+    box-shadow: 0 0 0 0 rgba(233, 30, 99, 0.4);
+  }
+  50% {
+    box-shadow: 0 0 0 8px rgba(233, 30, 99, 0);
+  }
+}
+
+@keyframes blink {
+  50% {
+    opacity: 0.3;
+  }
 }
 
 .warning-text {

@@ -108,6 +108,22 @@ func (s *SQLiteStore) migrate() error {
 	);
 
 	CREATE INDEX IF NOT EXISTS idx_quizzes_distribution ON quizzes(distribution_id);
+
+	-- Screencast rooms for live screen sharing
+	CREATE TABLE IF NOT EXISTS screencast_rooms (
+		id TEXT PRIMARY KEY,
+		distribution_id TEXT NOT NULL,
+		room_code TEXT NOT NULL UNIQUE,
+		instructor_id TEXT NOT NULL,
+		is_active BOOLEAN DEFAULT FALSE,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		started_at TIMESTAMP,
+		ended_at TIMESTAMP,
+		FOREIGN KEY (distribution_id) REFERENCES class_distributions(id) ON DELETE CASCADE
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_screencast_rooms_distribution ON screencast_rooms(distribution_id);
+	CREATE INDEX IF NOT EXISTS idx_screencast_rooms_code ON screencast_rooms(room_code);
 	`
 
 	_, err := s.db.Exec(schema)
@@ -838,4 +854,117 @@ func (s *SQLiteStore) GetProgressMatrix(ctx context.Context, distributionID stri
 		Quizzes:  quizzes,
 		Matrix:   matrix,
 	}, nil
+}
+
+// === Screencast Room Methods ===
+
+// CreateScreencastRoom creates a new screencast room.
+func (s *SQLiteStore) CreateScreencastRoom(ctx context.Context, room *ScreencastRoom) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO screencast_rooms (id, distribution_id, room_code, instructor_id, is_active)
+		VALUES (?, ?, ?, ?, ?)`,
+		room.ID, room.DistributionID, room.RoomCode, room.InstructorID, room.IsActive)
+	return err
+}
+
+// GetScreencastRoom retrieves a screencast room by ID.
+func (s *SQLiteStore) GetScreencastRoom(ctx context.Context, id string) (*ScreencastRoom, error) {
+	var room ScreencastRoom
+	var startedAt, endedAt sql.NullTime
+
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, distribution_id, room_code, instructor_id, is_active, created_at, started_at, ended_at
+		FROM screencast_rooms WHERE id = ?`, id).Scan(
+		&room.ID, &room.DistributionID, &room.RoomCode, &room.InstructorID,
+		&room.IsActive, &room.CreatedAt, &startedAt, &endedAt)
+
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if startedAt.Valid {
+		room.StartedAt = &startedAt.Time
+	}
+	if endedAt.Valid {
+		room.EndedAt = &endedAt.Time
+	}
+
+	return &room, nil
+}
+
+// GetScreencastRoomByCode retrieves a screencast room by room code.
+func (s *SQLiteStore) GetScreencastRoomByCode(ctx context.Context, roomCode string) (*ScreencastRoom, error) {
+	var room ScreencastRoom
+	var startedAt, endedAt sql.NullTime
+
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, distribution_id, room_code, instructor_id, is_active, created_at, started_at, ended_at
+		FROM screencast_rooms WHERE room_code = ?`, roomCode).Scan(
+		&room.ID, &room.DistributionID, &room.RoomCode, &room.InstructorID,
+		&room.IsActive, &room.CreatedAt, &startedAt, &endedAt)
+
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if startedAt.Valid {
+		room.StartedAt = &startedAt.Time
+	}
+	if endedAt.Valid {
+		room.EndedAt = &endedAt.Time
+	}
+
+	return &room, nil
+}
+
+// GetScreencastRoomByDistribution retrieves a screencast room by distribution ID.
+func (s *SQLiteStore) GetScreencastRoomByDistribution(ctx context.Context, distributionID string) (*ScreencastRoom, error) {
+	var room ScreencastRoom
+	var startedAt, endedAt sql.NullTime
+
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, distribution_id, room_code, instructor_id, is_active, created_at, started_at, ended_at
+		FROM screencast_rooms WHERE distribution_id = ?`, distributionID).Scan(
+		&room.ID, &room.DistributionID, &room.RoomCode, &room.InstructorID,
+		&room.IsActive, &room.CreatedAt, &startedAt, &endedAt)
+
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+
+	if startedAt.Valid {
+		room.StartedAt = &startedAt.Time
+	}
+	if endedAt.Valid {
+		room.EndedAt = &endedAt.Time
+	}
+
+	return &room, nil
+}
+
+// UpdateScreencastRoomActive updates the active status of a screencast room.
+func (s *SQLiteStore) UpdateScreencastRoomActive(ctx context.Context, roomCode string, isActive bool) error {
+	var query string
+	if isActive {
+		query = `UPDATE screencast_rooms SET is_active = TRUE, started_at = CURRENT_TIMESTAMP WHERE room_code = ?`
+	} else {
+		query = `UPDATE screencast_rooms SET is_active = FALSE, ended_at = CURRENT_TIMESTAMP WHERE room_code = ?`
+	}
+	_, err := s.db.ExecContext(ctx, query, roomCode)
+	return err
+}
+
+// DeleteScreencastRoom deletes a screencast room.
+func (s *SQLiteStore) DeleteScreencastRoom(ctx context.Context, id string) error {
+	_, err := s.db.ExecContext(ctx, "DELETE FROM screencast_rooms WHERE id = ?", id)
+	return err
 }
