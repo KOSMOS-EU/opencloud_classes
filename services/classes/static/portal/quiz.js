@@ -27,11 +27,6 @@ class QuizRunner {
     this.container.innerHTML = `
       <header class="quiz-header">
         <h1>${this.escapeHtml(this.quiz.title)}</h1>
-        <div class="quiz-meta">
-          ${this.quiz.subject ? `<span class="meta-item">${this.escapeHtml(this.quiz.subject)}</span>` : ''}
-          ${this.quiz.gradeLevel ? `<span class="meta-item">Klasse ${this.escapeHtml(this.quiz.gradeLevel)}</span>` : ''}
-          ${this.quiz.passingScore > 0 ? `<span class="meta-item">Bestehensgrenze: ${Math.round(this.quiz.passingScore * 100)}%</span>` : ''}
-        </div>
       </header>
 
       <form id="quiz-form" class="quiz-form">

@@ -130,6 +130,11 @@ sync_code() {
     ssh "${REMOTE_HOST}" "rm -rf ${DATAPATH}/portal && mkdir -p ${DATAPATH}/portal"
     scp -r "${SCRIPT_DIR}/services/classes/portal/dist" "${REMOTE_HOST}:${DATAPATH}/portal/"
 
+    # Copy static files (quiz.js, quiz.css, *.quizx templates)
+    log_info "Deploying static files to ${DATAPATH}/static/portal/..."
+    ssh "${REMOTE_HOST}" "mkdir -p ${DATAPATH}/static/portal"
+    scp -r "${SCRIPT_DIR}/services/classes/static/portal/"* "${REMOTE_HOST}:${DATAPATH}/static/portal/"
+
     # Copy web apps to OpenCloud apps volume (from DIST: APPS_VOLUME)
     # web-class-deployer -> classes (app name in OpenCloud)
     log_info "Deploying web-class-deployer to ${APPS_VOLUME}/classes/..."
@@ -233,6 +238,7 @@ ENVEOF"
         -v opencloud_full_classes-data:/app/data \
         -v ${DATAPATH}/${BINARY_TARGET}:/app/classes:ro \
         -v ${DATAPATH}/portal/dist:/app/portal/dist:ro \
+        -v ${DATAPATH}/static:/app/static:ro \
         -p 9180:9180 -p 9181:9181 \
         --env-file /tmp/classes.env \
         --label traefik.enable=true \

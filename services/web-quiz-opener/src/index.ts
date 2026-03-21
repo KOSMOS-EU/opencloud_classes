@@ -17,6 +17,14 @@ export default defineWebApplication({
       color: '#0D856F',
       extensions: [
         {
+          extension: 'class',
+          app: 'text-editor',
+          routeName: 'text-editor',
+          newFileMenu: {
+            menuTitle: () => $gettext('Klassenliste')
+          }
+        },
+        {
           extension: 'quiz',
           app: 'text-editor',
           routeName: 'text-editor',

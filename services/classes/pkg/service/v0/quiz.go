@@ -377,18 +377,20 @@ func (s *classesService) renderQuizCompleted(w http.ResponseWriter, quizTitle st
 	w.Write([]byte(html))
 }
 
-// ServeQuizAssets serves static quiz assets (quiz.js, quiz.css).
+// ServeQuizAssets serves static quiz assets (quiz.js, quiz.css, *.quizx).
 // GET /portal/static/{filename}
 func (s *classesService) ServeQuizAssets(w http.ResponseWriter, r *http.Request) {
 	filename := chi.URLParam(r, "filename")
 
-	// Only allow specific files
+	// Determine content type based on file extension
 	var contentType string
-	switch filename {
-	case "quiz.js":
+	switch {
+	case filename == "quiz.js":
 		contentType = "application/javascript; charset=utf-8"
-	case "quiz.css":
+	case filename == "quiz.css":
 		contentType = "text/css; charset=utf-8"
+	case strings.HasSuffix(filename, ".quizx"):
+		contentType = "text/html; charset=utf-8"
 	default:
 		http.NotFound(w, r)
 		return

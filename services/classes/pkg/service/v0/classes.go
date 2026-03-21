@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"os"
 	"path/filepath"
 	"strings"
 	"time"
@@ -228,165 +229,34 @@ func (s *classesService) parseQuizFiles(ctx context.Context, ref reva.StorageRef
 	return quizzes
 }
 
-// getDefaultQuizRenderer returns the default HTML renderer for quizzes.
-// This renderer uses embedded quiz.js for rendering multiple-choice and other quiz types.
+// getDefaultQuizRenderer reads the default quiz renderer from static file.
+// Falls back to a minimal embedded template if the file is not found.
 func getDefaultQuizRenderer() string {
+	// Try to read from static file
+	content, err := os.ReadFile(filepath.Join("static", "portal", "multiple-choice.quizx"))
+	if err == nil {
+		return string(content)
+	}
+
+	// Fallback: minimal embedded template
 	return `<!DOCTYPE html>
 <html lang="de">
 <head>
-  <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>Quiz</title>
-  <style>
-    * { box-sizing: border-box; margin: 0; padding: 0; }
-    body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #f5f5f5; min-height: 100vh; padding: 20px; }
-    .quiz-container { max-width: 800px; margin: 0 auto; background: white; border-radius: 12px; box-shadow: 0 2px 8px rgba(0,0,0,0.1); padding: 24px; }
-    h1 { color: #333; margin-bottom: 8px; font-size: 1.5rem; }
-    .quiz-meta { color: #666; margin-bottom: 24px; font-size: 0.9rem; }
-    .quiz-meta span { margin-right: 16px; }
-    .question { background: #fafafa; border-radius: 8px; padding: 16px; margin-bottom: 16px; border: 1px solid #eee; }
-    .question-text { font-weight: 500; margin-bottom: 12px; color: #333; }
-    .options { display: flex; flex-direction: column; gap: 8px; }
-    .option { display: flex; align-items: center; padding: 12px; border-radius: 6px; border: 2px solid #e0e0e0; cursor: pointer; transition: all 0.2s; }
-    .option:hover { border-color: #2196F3; background: #f0f7ff; }
-    .option.selected { border-color: #2196F3; background: #e3f2fd; }
-    .option input { margin-right: 12px; }
-    .text-input { width: 100%; padding: 12px; border: 2px solid #e0e0e0; border-radius: 6px; font-size: 1rem; }
-    .text-input:focus { outline: none; border-color: #2196F3; }
-    .submit-btn { display: block; width: 100%; padding: 16px; background: #2196F3; color: white; border: none; border-radius: 8px; font-size: 1.1rem; font-weight: 500; cursor: pointer; margin-top: 24px; transition: background 0.2s; }
-    .submit-btn:hover { background: #1976D2; }
-    .submit-btn:disabled { background: #ccc; cursor: not-allowed; }
-    .result { text-align: center; padding: 32px; }
-    .result.passed { background: #e8f5e9; border-radius: 12px; }
-    .result.failed { background: #ffebee; border-radius: 12px; }
-    .result .score { font-size: 3rem; font-weight: bold; margin-bottom: 16px; }
-    .result.passed .score { color: #4CAF50; }
-    .result.failed .score { color: #f44336; }
-    .result .message { font-size: 1.2rem; color: #333; }
-    .loading { text-align: center; padding: 40px; color: #666; }
-  </style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Quiz</title>
+    <link rel="stylesheet" href="/portal/static/quiz.css">
 </head>
 <body>
-  <div class="quiz-container">
-    <div id="quiz-content"><div class="loading">Quiz wird geladen...</div></div>
-  </div>
-  <script>
-    const QUIZ_DATA = {{QUIZ_DATA}};
-    const QUIZ_ID = '{{QUIZ_ID}}';
-    const STUDENT_ID = '{{STUDENT_ID}}';
-    const SUBMIT_URL = '{{SUBMIT_URL}}';
-    const TOKEN = '{{TOKEN}}';
-
-    class QuizRunner {
-      constructor(data) {
-        this.quiz = data;
-        this.container = document.getElementById('quiz-content');
-        this.answers = {};
-        this.startTime = Date.now();
-      }
-
-      render() {
-        const q = this.quiz;
-        let html = '<h1>' + this.escapeHtml(q.title) + '</h1>';
-        html += '<div class="quiz-meta">';
-        if (q.subject) html += '<span>Fach: ' + this.escapeHtml(q.subject) + '</span>';
-        if (q.gradeLevel) html += '<span>Klasse: ' + this.escapeHtml(q.gradeLevel) + '</span>';
-        html += '</div>';
-        html += '<form id="quiz-form">';
-
-        (q.questions || []).forEach((question, idx) => {
-          html += '<div class="question">';
-          html += '<div class="question-text">' + (idx + 1) + '. ' + this.escapeHtml(question.text) + '</div>';
-
-          if (question.options && question.options.length > 0) {
-            html += '<div class="options">';
-            question.options.forEach((opt, optIdx) => {
-              const optId = 'q_' + question.id + '_' + optIdx;
-              html += '<label class="option" for="' + optId + '">';
-              html += '<input type="radio" id="' + optId + '" name="q_' + question.id + '" value="' + optIdx + '">';
-              html += this.escapeHtml(opt.text);
-              html += '</label>';
-            });
-            html += '</div>';
-          } else {
-            html += '<input type="text" class="text-input" name="q_' + question.id + '" placeholder="Deine Antwort...">';
-          }
-          html += '</div>';
-        });
-
-        html += '<button type="submit" class="submit-btn">Abschicken</button>';
-        html += '</form>';
-        html += '<div id="result" style="display:none"></div>';
-
-        this.container.innerHTML = html;
-
-        document.querySelectorAll('.option').forEach(opt => {
-          opt.addEventListener('click', () => {
-            const radio = opt.querySelector('input[type="radio"]');
-            if (radio) {
-              radio.checked = true;
-              opt.closest('.options').querySelectorAll('.option').forEach(o => o.classList.remove('selected'));
-              opt.classList.add('selected');
-            }
-          });
-        });
-
-        document.getElementById('quiz-form').addEventListener('submit', (e) => this.submit(e));
-      }
-
-      escapeHtml(text) {
-        const div = document.createElement('div');
-        div.textContent = text || '';
-        return div.innerHTML;
-      }
-
-      async submit(e) {
-        e.preventDefault();
-        const form = e.target;
-        const formData = new FormData(form);
-
-        for (const [key, value] of formData.entries()) {
-          if (key.startsWith('q_')) {
-            this.answers[key] = value;
-          }
-        }
-
-        const duration = Math.round((Date.now() - this.startTime) / 1000);
-        const submitBtn = form.querySelector('.submit-btn');
-        submitBtn.disabled = true;
-        submitBtn.textContent = 'Wird ausgewertet...';
-
-        try {
-          const response = await fetch(SUBMIT_URL, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({
-              answers: this.answers,
-              duration_seconds: duration,
-              token: TOKEN
-            })
-          });
-
-          const result = await response.json();
-          this.showResult(result);
-        } catch (err) {
-          alert('Fehler beim Absenden: ' + err.message);
-          submitBtn.disabled = false;
-          submitBtn.textContent = 'Abschicken';
-        }
-      }
-
-      showResult(result) {
-        document.getElementById('quiz-form').style.display = 'none';
-        const resultDiv = document.getElementById('result');
-        resultDiv.style.display = 'block';
-        resultDiv.className = 'result ' + (result.passed ? 'passed' : 'failed');
-        resultDiv.innerHTML = '<div class="score">' + Math.round(result.score * 100) + '%</div><div class="message">' + this.escapeHtml(result.message) + '</div>';
-      }
-    }
-
-    new QuizRunner(QUIZ_DATA).render();
-  </script>
+    <div id="quiz-container"></div>
+    <script>
+        const QUIZ_DATA = {{QUIZ_DATA}};
+        const QUIZ_ID = '{{QUIZ_ID}}';
+        const STUDENT_ID = '{{STUDENT_ID}}';
+        const SUBMIT_URL = '{{SUBMIT_URL}}';
+        const TOKEN = '{{TOKEN}}';
+    </script>
+    <script src="/portal/static/quiz.js"></script>
 </body>
 </html>`
 }

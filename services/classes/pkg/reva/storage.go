@@ -8,7 +8,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 	"time"
 
@@ -234,11 +233,9 @@ func NewStorage(cfg Config, logger zerolog.Logger) (Storage, error) {
 
 // Helper functions for class file handling
 
-var classFilePattern = regexp.MustCompile(`(?i)^(CLASS|CLASS_.+|Klasse_.+)\.md$`)
-
-// IsClassFile checks if a filename matches the class file pattern.
+// IsClassFile checks if a filename is a class list file (.class extension).
 func IsClassFile(name string) bool {
-	return classFilePattern.MatchString(name)
+	return strings.HasSuffix(strings.ToLower(name), ".class")
 }
 
 // FindClassFile searches for a valid class file in the given directory.
@@ -260,7 +257,7 @@ func FindClassFile(ctx context.Context, storage Storage, ref StorageRef) (string
 
 	switch len(classFiles) {
 	case 0:
-		return "", fmt.Errorf("keine Klassenliste gefunden (erwartet: CLASS.md, CLASS_*.md oder Klasse_*.md)")
+		return "", fmt.Errorf("keine Klassenliste gefunden (erwartet: *.class Datei)")
 	case 1:
 		return classFiles[0], nil
 	default:
@@ -270,8 +267,8 @@ func FindClassFile(ctx context.Context, storage Storage, ref StorageRef) (string
 
 // FolderScanResult contains all relevant files found in a single folder scan.
 type FolderScanResult struct {
-	ClassFile    string   // The CLASS_*.md file
-	QuizFiles    []string // All .quiz files
+	ClassFile     string   // The *.class file (class list)
+	QuizFiles     []string // All .quiz files
 	RendererFiles []string // All .quizx files
 }
 
@@ -311,7 +308,7 @@ func ScanFolder(ctx context.Context, storage Storage, ref StorageRef) (*FolderSc
 	// Validate class file
 	switch len(classFiles) {
 	case 0:
-		return nil, fmt.Errorf("keine Klassenliste gefunden (erwartet: CLASS.md, CLASS_*.md oder Klasse_*.md)")
+		return nil, fmt.Errorf("keine Klassenliste gefunden (erwartet: *.class Datei)")
 	case 1:
 		result.ClassFile = classFiles[0]
 	default:
