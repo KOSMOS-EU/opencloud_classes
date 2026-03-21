@@ -520,6 +520,11 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 		sharesFileContent.WriteString(fmt.Sprintf("%s:\n  Web: %s\n  WebDAV: %s\n  Passwort: %s\n\n", studentID, share.ShareLink, share.WebDAVLink, share.Password))
 	}
 
+	// Add progress URL to SHARES.md
+	progressURL := fmt.Sprintf("%s/portal/admin/progress/%s", s.config.PublicURL, classID)
+	sharesFileContent.WriteString("---\n\n")
+	sharesFileContent.WriteString(fmt.Sprintf("**Fortschritt einsehen:** %s\n", progressURL))
+
 	// Write SHARES.md using storage
 	sharesFileRef := reva.StorageRef{StorageID: req.StorageID, Path: filepath.Join(resourcePath, "SHARES.md")}
 	if err := s.storage.WriteFile(ctx, sharesFileRef, []byte(sharesFileContent.String())); err != nil {

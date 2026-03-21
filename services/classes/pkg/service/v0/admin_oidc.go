@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/render"
 	"github.com/nuTechnologies/opencloud_classes/pkg/auth"
 )
@@ -1038,4 +1039,217 @@ func generateNonce() string {
 	b := make([]byte, 16)
 	rand.Read(b)
 	return base64.URLEncoding.EncodeToString(b)
+}
+
+// AdminProgressPage renders a standalone progress page for a distribution.
+// GET /portal/admin/progress/{distributionId}
+func (s *classesService) AdminProgressPage(w http.ResponseWriter, r *http.Request) {
+	// Session is already validated by adminSessionMiddleware
+	session := s.getAdminSession(r)
+	if session == nil {
+		http.Redirect(w, r, "/portal/admin/login", http.StatusFound)
+		return
+	}
+
+	// Get distribution ID from URL parameter
+	distributionID := chi.URLParam(r, "distributionId")
+
+	if distributionID == "" {
+		http.Error(w, "Distribution ID required", http.StatusBadRequest)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+
+	html := fmt.Sprintf(`<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Fortschritt - Classes Admin</title>
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: #fbfcfe; color: #191c1d; line-height: 1.5; }
+        .header { background: #00677f; color: white; padding: 16px 24px; display: flex; justify-content: space-between; align-items: center; }
+        .header h1 { font-size: 1.25rem; font-weight: 500; }
+        .header a { color: white; text-decoration: none; opacity: 0.9; }
+        .header a:hover { opacity: 1; }
+        .container { max-width: 95vw; margin: 24px auto; padding: 0 24px; }
+        .card { background: white; border-radius: 8px; box-shadow: 0 1px 3px rgba(0,0,0,0.1); padding: 24px; margin-bottom: 24px; }
+        .loading { text-align: center; padding: 40px; color: #666; }
+        .error { color: #ba1a1a; padding: 20px; text-align: center; }
+        .progress-stats { display: flex; gap: 24px; margin-bottom: 24px; flex-wrap: wrap; }
+        .stat { text-align: center; padding: 16px 24px; background: #f3f4f6; border-radius: 8px; }
+        .stat-value { font-size: 28px; font-weight: 600; color: #00677f; }
+        .stat-label { font-size: 13px; color: #40484c; margin-top: 4px; }
+        .heatmap { width: 100%%; border-collapse: collapse; font-size: 13px; }
+        .heatmap th, .heatmap td { padding: 10px 14px; border: 1px solid #eceef0; text-align: center; }
+        .heatmap th { background: #f3f4f6; font-weight: 600; position: sticky; top: 0; }
+        .heatmap .student-id { text-align: left; font-family: monospace; font-weight: 500; }
+        .heatmap .cell-passed { background: #c8e6c9; color: #2e7d32; }
+        .heatmap .cell-failed { background: #ffcdd2; color: #c62828; }
+        .heatmap .cell-pending { background: #fff3e0; color: #ef6c00; }
+        .heatmap .cell-none { background: #f5f5f5; color: #9e9e9e; }
+        .back-link { display: inline-block; margin-bottom: 16px; color: #00677f; text-decoration: none; }
+        .back-link:hover { text-decoration: underline; }
+        .user-info { font-size: 0.9rem; }
+    </style>
+</head>
+<body>
+    <div class="header">
+        <h1>Fortschritt</h1>
+        <div class="user-info">
+            %s
+            <a href="/portal/admin/logout" style="margin-left: 16px;">Abmelden</a>
+        </div>
+    </div>
+    <div class="container">
+        <a href="/portal/admin/" class="back-link">← Zurück zur Übersicht</a>
+        <div class="card">
+            <div id="progress-stats" class="progress-stats"></div>
+            <div id="progress-content" class="loading">Laden...</div>
+        </div>
+    </div>
+    <script>
+        const DISTRIBUTION_ID = '%s';
+        const API_BASE = '/portal/admin/api';
+
+        async function loadProgress() {
+            try {
+                // Load progress data
+                const resp = await fetch(API_BASE + '/progress?distribution_id=' + encodeURIComponent(DISTRIBUTION_ID));
+                if (!resp.ok) throw new Error('Fehler beim Laden: ' + resp.status);
+                const data = await resp.json();
+
+                // If exactly 1 quiz, load detail directly
+                if (data.quizzes && data.quizzes.length === 1) {
+                    loadQuizDetail(data.quizzes[0].id, data.quizzes[0].title);
+                } else if (data.quizzes && data.quizzes.length > 1) {
+                    renderOverview(data);
+                } else {
+                    document.getElementById('progress-content').innerHTML = '<div class="error">Keine Quizzes in dieser Verteilung.</div>';
+                }
+            } catch (e) {
+                document.getElementById('progress-content').innerHTML = '<div class="error">' + e.message + '</div>';
+            }
+        }
+
+        function renderOverview(data) {
+            if (!data.students || data.students.length === 0) {
+                document.getElementById('progress-content').innerHTML = '<div class="error">Keine Schüler in dieser Verteilung.</div>';
+                return;
+            }
+
+            // Stats
+            let totalCells = data.students.length * data.quizzes.length;
+            let completed = 0, passed = 0;
+            data.matrix.forEach(row => row.forEach(cell => {
+                if (cell.status === 'completed' || cell.status === 'passed' || cell.status === 'failed') completed++;
+                if (cell.status === 'passed') passed++;
+            }));
+            document.getElementById('progress-stats').innerHTML =
+                '<div class="stat"><div class="stat-value">' + data.students.length + '</div><div class="stat-label">Schüler</div></div>' +
+                '<div class="stat"><div class="stat-value">' + data.quizzes.length + '</div><div class="stat-label">Quizzes</div></div>' +
+                '<div class="stat"><div class="stat-value">' + Math.round(completed/totalCells*100) + '%%</div><div class="stat-label">Bearbeitet</div></div>' +
+                '<div class="stat"><div class="stat-value">' + Math.round(passed/totalCells*100) + '%%</div><div class="stat-label">Bestanden</div></div>';
+
+            // Overview table
+            let html = '<p style="margin-bottom:16px;color:#666;">Klicke auf ein Quiz für die Detailansicht.</p>';
+            html += '<table class="heatmap"><thead><tr><th>Schüler</th>';
+            data.quizzes.forEach(q => {
+                html += '<th style="cursor:pointer;color:#00677f;" onclick="loadQuizDetail(\'' + q.id + '\', \'' + q.title.replace(/'/g, "\\'") + '\')">' + q.title + '</th>';
+            });
+            html += '</tr></thead><tbody>';
+
+            data.students.forEach((student, si) => {
+                html += '<tr><td class="student-id">' + student.id + '</td>';
+                data.quizzes.forEach((quiz, qi) => {
+                    const cell = data.matrix[si][qi];
+                    let cls = 'cell-none', txt = '-';
+                    if (cell.status === 'passed') { cls = 'cell-passed'; txt = Math.round((cell.score||0)*100) + '%%'; }
+                    else if (cell.status === 'failed') { cls = 'cell-failed'; txt = Math.round((cell.score||0)*100) + '%%'; }
+                    else if (cell.status === 'in_progress') { cls = 'cell-pending'; txt = '...'; }
+                    html += '<td class="' + cls + '">' + txt + '</td>';
+                });
+                html += '</tr>';
+            });
+            html += '</tbody></table>';
+            document.getElementById('progress-content').innerHTML = html;
+        }
+
+        async function loadQuizDetail(quizId, quizTitle) {
+            document.getElementById('progress-stats').innerHTML = '';
+            document.getElementById('progress-content').innerHTML = '<div class="loading">Laden...</div>';
+
+            try {
+                const resp = await fetch(API_BASE + '/quiz/' + encodeURIComponent(quizId) + '/detail');
+                if (!resp.ok) throw new Error('Fehler beim Laden');
+                const data = await resp.json();
+                renderQuizDetail(data, quizTitle);
+            } catch (e) {
+                document.getElementById('progress-content').innerHTML = '<div class="error">' + e.message + '</div>';
+            }
+        }
+
+        function renderQuizDetail(data, quizTitle) {
+            if (!data.questions || data.questions.length === 0) {
+                document.getElementById('progress-content').innerHTML = '<div class="error">Keine Fragen in diesem Quiz.</div>';
+                return;
+            }
+
+            // Stats
+            let totalStudents = data.students ? data.students.length : 0;
+            let completed = data.students ? data.students.filter(s => s.completed).length : 0;
+            let passed = data.students ? data.students.filter(s => s.passed).length : 0;
+            document.getElementById('progress-stats').innerHTML =
+                '<div class="stat"><div class="stat-value">' + totalStudents + '</div><div class="stat-label">Schüler</div></div>' +
+                '<div class="stat"><div class="stat-value">' + data.questions.length + '</div><div class="stat-label">Fragen</div></div>' +
+                '<div class="stat"><div class="stat-value">' + completed + '</div><div class="stat-label">Abgeschlossen</div></div>' +
+                '<div class="stat"><div class="stat-value">' + passed + '</div><div class="stat-label">Bestanden</div></div>';
+
+            // Detail table with questions as columns
+            let html = '<h3 style="margin-bottom:16px;">' + quizTitle + '</h3>';
+            html += '<table class="heatmap"><thead><tr><th>Schüler</th>';
+            data.questions.forEach((q, i) => {
+                html += '<th title="' + (q.text || '').replace(/"/g, '&quot;') + '">F' + (i+1) + '</th>';
+            });
+            html += '<th>Gesamt</th></tr></thead><tbody>';
+
+            if (data.students && data.students.length > 0) {
+                data.students.forEach(student => {
+                    html += '<tr><td class="student-id">' + student.student_id + '</td>';
+                    data.questions.forEach(q => {
+                        const correct = student.answers && student.answers[q.id];
+                        if (correct === true) {
+                            html += '<td class="cell-passed">✓</td>';
+                        } else if (correct === false) {
+                            html += '<td class="cell-failed">✗</td>';
+                        } else {
+                            html += '<td class="cell-none">-</td>';
+                        }
+                    });
+                    // Total score
+                    if (student.total_score !== null && student.total_score !== undefined) {
+                        const cls = student.passed ? 'cell-passed' : 'cell-failed';
+                        html += '<td class="' + cls + '">' + Math.round(student.total_score * 100) + '%%</td>';
+                    } else {
+                        html += '<td class="cell-none">-</td>';
+                    }
+                    html += '</tr>';
+                });
+            } else {
+                html += '<tr><td colspan="' + (data.questions.length + 2) + '" class="cell-none">Noch keine Teilnehmer</td></tr>';
+            }
+            html += '</tbody></table>';
+            document.getElementById('progress-content').innerHTML = html;
+        }
+
+        // Load on page load
+        loadProgress();
+    </script>
+</body>
+</html>`, session.DisplayName, distributionID)
+
+	w.Write([]byte(html))
 }

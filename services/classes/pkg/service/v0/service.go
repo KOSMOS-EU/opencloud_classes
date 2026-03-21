@@ -122,6 +122,9 @@ func NewService(opts ...Option) (Service, error) {
 					// Admin dashboard
 					r.Get("/", svc.AdminDashboard)
 
+					// Progress page (standalone, linked from SHARES.md)
+					r.Get("/progress/{distributionId}", svc.AdminProgressPage)
+
 					// Admin API
 					r.Get("/api/students", svc.AdminListStudents)
 					r.Delete("/api/students/{studentId}", svc.AdminDeleteStudent)
