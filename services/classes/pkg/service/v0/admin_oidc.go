@@ -541,7 +541,7 @@ func (s *classesService) AdminDashboard(w http.ResponseWriter, r *http.Request) 
                 html += '<td>' + d.instructor_id + '</td>';
                 html += '<td>' + (d.share_count || 0) + '</td>';
                 html += '<td>' + formatDate(d.created_at) + '</td>';
-                html += '<td class="actions"><button class="btn btn-secondary" onclick="showProgress(\'' + d.id + '\', \'' + title.replace(/'/g, "\\'") + '\')">Fortschritt</button></td></tr>';
+                html += '<td class="actions"><a href="/portal/admin/progress/' + d.id + '" class="btn btn-secondary">Fortschritt</a></td></tr>';
             });
             html += '</tbody></table>';
             document.getElementById('distributions-list').innerHTML = html;
