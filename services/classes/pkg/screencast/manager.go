@@ -6,6 +6,7 @@ import (
 	"crypto/rand"
 	"sync"
 
+	"github.com/pion/rtcp"
 	"github.com/pion/webrtc/v3"
 	"github.com/rs/zerolog"
 )
@@ -45,6 +46,8 @@ type Room struct {
 	publisher *webrtc.PeerConnection
 	// publisherTrack is the video track from the teacher
 	publisherTrack *webrtc.TrackLocalStaticRTP
+	// publisherSSRC is the SSRC of the publisher's video track (for PLI requests)
+	publisherSSRC uint32
 
 	// Subscribers are student peer connections (viewers)
 	subscribers map[string]*webrtc.PeerConnection
@@ -83,10 +86,21 @@ func NewManager(config *Config, logger zerolog.Logger) *Manager {
 		settingEngine.SetNAT1To1IPs([]string{config.PublicIP}, webrtc.ICECandidateTypeHost)
 	}
 
-	// Create WebRTC API with custom settings
-	webrtcAPI := webrtc.NewAPI(webrtc.WithSettingEngine(settingEngine))
-
+	// Create logger early so we can use it for errors
 	l := logger.With().Str("component", "screencast").Logger()
+
+	// Create MediaEngine with default codecs (VP8, VP9, H264, Opus, etc.)
+	// This is REQUIRED for Pion to negotiate media properly
+	mediaEngine := &webrtc.MediaEngine{}
+	if err := mediaEngine.RegisterDefaultCodecs(); err != nil {
+		l.Error().Err(err).Msg("failed to register default codecs")
+	}
+
+	// Create WebRTC API with custom settings AND media engine
+	webrtcAPI := webrtc.NewAPI(
+		webrtc.WithSettingEngine(settingEngine),
+		webrtc.WithMediaEngine(mediaEngine),
+	)
 	l.Info().
 		Uint16("udp_port_min", config.UDPPortMin).
 		Uint16("udp_port_max", config.UDPPortMax).
@@ -178,6 +192,91 @@ func (r *Room) SetPublisher(pc *webrtc.PeerConnection, track *webrtc.TrackLocalS
 	r.publisher = pc
 	r.publisherTrack = track
 	r.logger.Info().Msg("publisher connected")
+}
+
+// SetPublisherSSRC sets the SSRC of the publisher's video track.
+func (r *Room) SetPublisherSSRC(ssrc uint32) {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	r.publisherSSRC = ssrc
+	r.logger.Info().Uint32("ssrc", ssrc).Msg("publisher SSRC set")
+}
+
+// RequestKeyframe sends a PLI to the publisher to request a new keyframe.
+func (r *Room) RequestKeyframe() error {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	if r.publisher == nil || r.publisherSSRC == 0 {
+		return nil
+	}
+
+	// Send PLI (Picture Loss Indication) to request keyframe
+	pli := &rtcp.PictureLossIndication{
+		MediaSSRC: r.publisherSSRC,
+	}
+
+	if err := r.publisher.WriteRTCP([]rtcp.Packet{pli}); err != nil {
+		r.logger.Warn().Err(err).Msg("failed to send PLI")
+		return err
+	}
+
+	r.logger.Info().Uint32("ssrc", r.publisherSSRC).Msg("PLI sent to publisher")
+	return nil
+}
+
+// ForwardRTCP forwards raw RTCP packets from subscribers to the publisher.
+// This is critical for PLI/FIR/NACK requests from viewers to reach the encoder.
+// IMPORTANT: We must rewrite the MediaSSRC in PLI/FIR packets to match the publisher's SSRC,
+// because the viewer sends PLI with its own expected SSRC which differs from the publisher's.
+func (r *Room) ForwardRTCP(data []byte) error {
+	r.mu.RLock()
+	defer r.mu.RUnlock()
+
+	if r.publisher == nil || r.publisherSSRC == 0 {
+		return nil
+	}
+
+	// Parse the RTCP packets
+	packets, err := rtcp.Unmarshal(data)
+	if err != nil {
+		r.logger.Debug().Int("bytes", len(data)).Msg("failed to parse RTCP, ignoring")
+		return nil
+	}
+
+	// Rewrite MediaSSRC in PLI/FIR packets to match publisher's SSRC
+	var modifiedPackets []rtcp.Packet
+	for _, pkt := range packets {
+		switch p := pkt.(type) {
+		case *rtcp.PictureLossIndication:
+			// Rewrite MediaSSRC to publisher's SSRC
+			r.logger.Info().
+				Uint32("original_ssrc", p.MediaSSRC).
+				Uint32("rewritten_ssrc", r.publisherSSRC).
+				Msg("forwarding PLI to publisher (SSRC rewritten)")
+			p.MediaSSRC = r.publisherSSRC
+			modifiedPackets = append(modifiedPackets, p)
+		case *rtcp.FullIntraRequest:
+			// FIR also contains MediaSSRC that needs rewriting
+			r.logger.Info().Msg("forwarding FIR to publisher")
+			for i := range p.FIR {
+				p.FIR[i].SSRC = r.publisherSSRC
+			}
+			modifiedPackets = append(modifiedPackets, p)
+		case *rtcp.TransportLayerNack:
+			// NACK - rewrite MediaSSRC
+			p.MediaSSRC = r.publisherSSRC
+			modifiedPackets = append(modifiedPackets, p)
+		default:
+			// Forward other RTCP packets as-is (RR, SR, etc.)
+			modifiedPackets = append(modifiedPackets, pkt)
+		}
+	}
+
+	if len(modifiedPackets) > 0 {
+		return r.publisher.WriteRTCP(modifiedPackets)
+	}
+	return nil
 }
 
 // AddSubscriber adds a viewer to the room.

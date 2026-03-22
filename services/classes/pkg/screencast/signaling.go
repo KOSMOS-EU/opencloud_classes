@@ -85,12 +85,19 @@ func NewAnswerMessage(sdp string) (*SignalingMessage, error) {
 
 // NewCandidateMessage creates a candidate signaling message.
 func NewCandidateMessage(candidate webrtc.ICECandidateInit) (*SignalingMessage, error) {
-	payload, err := json.Marshal(CandidatePayload{
-		Candidate:        candidate.Candidate,
-		SDPMid:           *candidate.SDPMid,
-		SDPMLineIndex:    *candidate.SDPMLineIndex,
-		UsernameFragment: *candidate.UsernameFragment,
-	})
+	cp := CandidatePayload{
+		Candidate: candidate.Candidate,
+	}
+	if candidate.SDPMid != nil {
+		cp.SDPMid = *candidate.SDPMid
+	}
+	if candidate.SDPMLineIndex != nil {
+		cp.SDPMLineIndex = *candidate.SDPMLineIndex
+	}
+	if candidate.UsernameFragment != nil {
+		cp.UsernameFragment = *candidate.UsernameFragment
+	}
+	payload, err := json.Marshal(cp)
 	if err != nil {
 		return nil, err
 	}

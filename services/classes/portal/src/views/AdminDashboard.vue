@@ -301,7 +301,17 @@ const deleteModal = reactive({
 })
 
 onMounted(async () => {
-  await Promise.all([admin.fetchStudents(), admin.fetchDistributions()])
+  // Use session-auth API for OIDC login
+  try {
+    const [studentsRes, distRes] = await Promise.all([
+      api.get('/portal/admin/api/students'),
+      api.get('/portal/admin/api/distributions')
+    ])
+    students.value = studentsRes.data || []
+    distributions.value = distRes.data || []
+  } catch (err: any) {
+    error.value = err.response?.data?.error || 'Failed to load data'
+  }
 })
 
 // Progress/Heatmap functions

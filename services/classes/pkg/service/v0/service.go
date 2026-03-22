@@ -114,11 +114,8 @@ func NewService(opts ...Option) (Service, error) {
 			// Static assets for quiz rendering
 			r.Get("/static/{filename}", svc.ServeQuizAssets)
 
-			// Screencast API
-			r.Route("/api/screencast", func(r chi.Router) {
-				r.Use(svc.portalAuthMiddleware)
-				r.Get("/{roomCode}", svc.GetScreencastStatus)
-			})
+			// Screencast API - no auth needed, room code is the secret
+			r.Get("/api/screencast/{roomCode}", svc.GetScreencastStatus)
 
 			// Admin OIDC authentication
 			r.Route("/admin", func(r chi.Router) {
@@ -179,11 +176,8 @@ func NewService(opts ...Option) (Service, error) {
 
 		// WebSocket endpoints for screencast
 		r.Route("/ws/screencast/{roomCode}", func(r chi.Router) {
-			// Caster (teacher) - requires OIDC auth
-			r.Group(func(r chi.Router) {
-				r.Use(svc.userTokenMiddleware)
-				r.Get("/cast", svc.HandleScreencastCast)
-			})
+			// Caster (teacher) - auth via admin session cookie (WebSockets can't use headers)
+			r.Get("/cast", svc.HandleScreencastCast)
 			// Viewer (student) - no strict auth, student ID from query param
 			r.Get("/view", svc.HandleScreencastView)
 		})
@@ -382,15 +376,22 @@ func getClientIP(r *http.Request) string {
 
 // buildScreencastConfig creates a screencast.Config from the main config.
 func buildScreencastConfig(cfg *config.Config) *screencast.Config {
+	// Read from ENV directly since config parsing doesn't handle nested env tags
+	publicIP := getEnvOrConfig(cfg.Screencast.PublicIP, "CLASSES_SCREENCAST_PUBLIC_IP")
+	stunServers := getEnvOrConfig(cfg.Screencast.STUNServers, "CLASSES_SCREENCAST_STUN_SERVERS")
+	turnServer := getEnvOrConfig(cfg.Screencast.TURNServer, "CLASSES_SCREENCAST_TURN_SERVER")
+	turnUser := getEnvOrConfig(cfg.Screencast.TURNUser, "CLASSES_SCREENCAST_TURN_USER")
+	turnSecret := getEnvOrConfig(cfg.Screencast.TURNSecret, "CLASSES_SCREENCAST_TURN_SECRET")
+
 	scConfig := &screencast.Config{
 		UDPPortMin: cfg.Screencast.UDPPortMin,
 		UDPPortMax: cfg.Screencast.UDPPortMax,
-		PublicIP:   cfg.Screencast.PublicIP,
+		PublicIP:   publicIP,
 	}
 
 	// Parse STUN servers
-	if cfg.Screencast.STUNServers != "" {
-		for _, server := range strings.Split(cfg.Screencast.STUNServers, ",") {
+	if stunServers != "" {
+		for _, server := range strings.Split(stunServers, ",") {
 			server = strings.TrimSpace(server)
 			if server != "" {
 				scConfig.ICEServers = append(scConfig.ICEServers, webrtc.ICEServer{
@@ -401,13 +402,21 @@ func buildScreencastConfig(cfg *config.Config) *screencast.Config {
 	}
 
 	// Add TURN server if configured
-	if cfg.Screencast.TURNServer != "" {
+	if turnServer != "" {
 		scConfig.ICEServers = append(scConfig.ICEServers, webrtc.ICEServer{
-			URLs:       []string{cfg.Screencast.TURNServer},
-			Username:   cfg.Screencast.TURNUser,
-			Credential: cfg.Screencast.TURNSecret,
+			URLs:       []string{turnServer},
+			Username:   turnUser,
+			Credential: turnSecret,
 		})
 	}
 
 	return scConfig
+}
+
+// getEnvOrConfig returns the env value if set, otherwise the config value.
+func getEnvOrConfig(configVal, envKey string) string {
+	if configVal != "" {
+		return configVal
+	}
+	return os.Getenv(envKey)
 }

@@ -213,7 +213,7 @@ restart_container() {
     log_info "Creating environment configuration..."
     ssh "${REMOTE_HOST}" "cat > /tmp/classes.env << 'ENVEOF'
 CLASSES_GATEWAY_ADDR=opencloud:9142
-CLASSES_PUBLIC_URL=https://${HOST}
+CLASSES_PUBLIC_URL=https://classes.brandis.eu
 CLASSES_PORTAL_JWT_SECRET=classes-portal-secret-key-change-me
 CLASSES_ADMIN_TOKEN=classes-admin-secret-token
 CLASSES_OIDC_ISSUER=https://${HOST}
@@ -225,6 +225,10 @@ CLASSES_SCREENCAST_ENABLED=true
 CLASSES_SCREENCAST_UDP_PORT_MIN=10000
 CLASSES_SCREENCAST_UDP_PORT_MAX=20000
 CLASSES_SCREENCAST_PUBLIC_IP=87.121.229.130
+CLASSES_SCREENCAST_STUN_SERVERS=stun:stun.l.google.com:19302
+CLASSES_SCREENCAST_TURN_SERVER=turn:classes.brandis.eu:3478
+CLASSES_SCREENCAST_TURN_USER=classes
+CLASSES_SCREENCAST_TURN_SECRET=cc4b06b28a90a1337b58d256f7de218b
 ENVEOF"
 
     # Add secrets from opencloud config (avoids hardcoding)

@@ -14,6 +14,8 @@ export interface Distribution {
   instructor_id: string
   share_count: number
   created_at: number
+  screencast_room_code?: string
+  screencast_active?: boolean
 }
 
 const adminApi = axios.create({

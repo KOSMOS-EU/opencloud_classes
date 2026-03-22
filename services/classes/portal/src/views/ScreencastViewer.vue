@@ -21,7 +21,7 @@
     </div>
 
     <div v-else class="stream-container">
-      <video ref="videoEl" autoplay playsinline></video>
+      <video ref="videoEl" autoplay playsinline muted></video>
       <div class="controls">
         <span class="status-indicator">
           <span class="live-dot"></span>
@@ -49,6 +49,7 @@ const videoEl = ref<HTMLVideoElement>()
 
 let pc: RTCPeerConnection | null = null
 let ws: WebSocket | null = null
+let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
 
 async function checkStatus() {
   loading.value = true
@@ -63,8 +64,17 @@ async function checkStatus() {
     const data = await response.json()
     isActive.value = data.isActive
 
+    // Use ICE servers from API (includes TURN)
+    if (data.iceServers && data.iceServers.length > 0) {
+      iceServers = data.iceServers
+      console.log('Using ICE servers from API:', iceServers.length)
+    }
+
     if (isActive.value) {
-      connectToStream(data.wsUrl)
+      // Build WebSocket URL from current origin (API may return wrong domain)
+      const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+      const wsUrl = `${wsProtocol}//${window.location.host}/ws/screencast/${roomCode}/view`
+      connectToStream(wsUrl)
     }
   } catch (e: any) {
     error.value = e.message || 'Verbindungsfehler'
@@ -115,19 +125,73 @@ function connectToStream(wsUrl: string) {
 }
 
 async function handleOffer(payload: { sdp: string }) {
-  // Create peer connection
-  pc = new RTCPeerConnection({
-    iceServers: [
-      { urls: 'stun:stun.l.google.com:19302' }
-    ]
-  })
+  // Create peer connection with STUN/TURN from API
+  pc = new RTCPeerConnection({ iceServers })
 
   // Handle incoming tracks
   pc.ontrack = (event) => {
-    console.log('Received track:', event.track.kind)
-    if (videoEl.value && event.streams[0]) {
-      videoEl.value.srcObject = event.streams[0]
+    console.log('Received track:', event.track.kind, 'streams:', event.streams.length)
+    console.log('Track state:', event.track.readyState, 'muted:', event.track.muted)
+
+    if (videoEl.value) {
+      // Try to use the stream if available, otherwise create one from the track
+      if (event.streams && event.streams[0]) {
+        console.log('Using stream from event')
+        videoEl.value.srcObject = event.streams[0]
+      } else {
+        // Create a new MediaStream with the track if no stream is provided
+        console.log('Creating MediaStream from track')
+        const stream = new MediaStream([event.track])
+        videoEl.value.srcObject = stream
+      }
+
+      // Debug video element state
+      console.log('Video element:', {
+        readyState: videoEl.value.readyState,
+        paused: videoEl.value.paused,
+        muted: videoEl.value.muted,
+        srcObject: videoEl.value.srcObject ? 'set' : 'null'
+      })
+
+      // Try to play (needed for some browsers)
+      videoEl.value.play().catch(e => console.log('Play error:', e))
+
+      // Start stats monitoring
+      startStatsMonitoring()
     }
+
+    // Monitor track for data
+    event.track.onunmute = () => {
+      console.log('Track unmuted - receiving data')
+    }
+    event.track.onmute = () => {
+      console.log('Track muted')
+    }
+  }
+
+  // WebRTC Stats monitoring
+  function startStatsMonitoring() {
+    setInterval(async () => {
+      if (!pc) return
+      const stats = await pc.getStats()
+      stats.forEach(report => {
+        if (report.type === 'inbound-rtp' && report.kind === 'video') {
+          console.log('VIDEO STATS:', {
+            packetsReceived: report.packetsReceived,
+            bytesReceived: report.bytesReceived,
+            packetsLost: report.packetsLost,
+            framesDecoded: report.framesDecoded,
+            framesDropped: report.framesDropped,
+            frameWidth: report.frameWidth,
+            frameHeight: report.frameHeight,
+            framesPerSecond: report.framesPerSecond,
+            keyFramesDecoded: report.keyFramesDecoded,
+            totalDecodeTime: report.totalDecodeTime,
+            jitter: report.jitter
+          })
+        }
+      })
+    }, 2000)
   }
 
   // Handle ICE candidates
@@ -168,11 +232,13 @@ async function handleOffer(payload: { sdp: string }) {
 
 async function handleCandidate(payload: { candidate: string; sdpMid?: string; sdpMLineIndex?: number }) {
   if (pc && payload.candidate) {
-    await pc.addIceCandidate(new RTCIceCandidate({
+    // Ensure at least one of sdpMid or sdpMLineIndex is set (browser requirement)
+    const candidate: RTCIceCandidateInit = {
       candidate: payload.candidate,
-      sdpMid: payload.sdpMid,
-      sdpMLineIndex: payload.sdpMLineIndex
-    }))
+      sdpMid: payload.sdpMid ?? '0',
+      sdpMLineIndex: payload.sdpMLineIndex ?? 0
+    }
+    await pc.addIceCandidate(candidate)
   }
 }
 
@@ -281,16 +347,20 @@ onUnmounted(() => {
 }
 
 .stream-container {
-  width: 100%;
+  width: 100vw;
   height: 100vh;
   display: flex;
-  flex-direction: column;
+  align-items: center;
+  justify-content: center;
   background: #000;
+  overflow: hidden;
 }
 
 video {
-  flex: 1;
-  width: 100%;
+  max-width: 100%;
+  max-height: 100%;
+  width: auto;
+  height: auto;
   object-fit: contain;
   background: #000;
 }

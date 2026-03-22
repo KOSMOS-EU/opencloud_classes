@@ -68,20 +68,32 @@ const previewVideo = ref<HTMLVideoElement>()
 let pc: RTCPeerConnection | null = null
 let ws: WebSocket | null = null
 let localStream: MediaStream | null = null
+let iceServers: RTCIceServer[] = [{ urls: 'stun:stun.l.google.com:19302' }]
+let remoteDescriptionSet = false
+let pendingCandidates: RTCIceCandidateInit[] = []
 
 async function initialize() {
   loading.value = true
   error.value = ''
 
   try {
-    // Check room status
+    // Check room status and get ICE servers
     const response = await fetch(`/portal/api/screencast/${roomCode}`)
     if (!response.ok) {
       throw new Error('Raum nicht gefunden')
     }
-
     const data = await response.json()
-    connectWebSocket(data.wsUrl)
+
+    // Use ICE servers from API (includes TURN)
+    if (data.iceServers && data.iceServers.length > 0) {
+      iceServers = data.iceServers
+      console.log('Using ICE servers from API:', JSON.stringify(iceServers))
+    }
+
+    // Build WebSocket URL from current origin (API may return wrong domain)
+    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+    const wsUrl = `${wsProtocol}//${window.location.host}/ws/screencast/${roomCode}/cast`
+    connectWebSocket(wsUrl)
   } catch (e: any) {
     error.value = e.message || 'Verbindungsfehler'
   } finally {
@@ -94,8 +106,7 @@ function connectWebSocket(wsUrl: string) {
   if (ws) ws.close()
 
   // Connect as caster
-  const wsUrlWithRole = wsUrl.replace('/view', '/cast')
-  ws = new WebSocket(wsUrlWithRole)
+  ws = new WebSocket(wsUrl)
 
   ws.onopen = () => {
     console.log('WebSocket connected as caster')
@@ -103,19 +114,25 @@ function connectWebSocket(wsUrl: string) {
 
   ws.onmessage = async (event) => {
     const msg = JSON.parse(event.data)
+    console.log('WS message:', msg.type, msg.payload ? 'has payload' : 'no payload')
+
+    if (!msg.payload && msg.type !== 'status') {
+      console.warn('Message without payload:', msg)
+      return
+    }
 
     switch (msg.type) {
       case 'answer':
         await handleAnswer(msg.payload)
         break
       case 'candidate':
-        await handleCandidate(msg.payload)
+        if (msg.payload) await handleCandidate(msg.payload)
         break
       case 'viewer_count':
-        viewerCount.value = msg.payload.count
+        if (msg.payload) viewerCount.value = msg.payload.count
         break
       case 'error':
-        error.value = msg.payload.message
+        if (msg.payload) error.value = msg.payload.message
         break
     }
   }
@@ -131,6 +148,10 @@ function connectWebSocket(wsUrl: string) {
 }
 
 async function startScreenShare() {
+  // Reset state for new connection
+  remoteDescriptionSet = false
+  pendingCandidates = []
+
   try {
     // Get screen share stream
     localStream = await navigator.mediaDevices.getDisplayMedia({
@@ -150,12 +171,11 @@ async function startScreenShare() {
       stopScreenShare()
     }
 
-    // Create peer connection
-    pc = new RTCPeerConnection({
-      iceServers: [
-        { urls: 'stun:stun.l.google.com:19302' }
-      ]
-    })
+    // Create peer connection with STUN/TURN from API
+    const pcId = Date.now()
+    console.log('Creating RTCPeerConnection #' + pcId + ' with iceServers:', JSON.stringify(iceServers))
+    pc = new RTCPeerConnection({ iceServers })
+    ;(pc as any)._id = pcId
 
     // Add tracks to peer connection
     localStream.getTracks().forEach(track => {
@@ -165,6 +185,9 @@ async function startScreenShare() {
     // Handle ICE candidates
     pc.onicecandidate = (event) => {
       if (event.candidate && ws) {
+        const candidateType = event.candidate.candidate.includes('relay') ? 'RELAY' :
+                              event.candidate.candidate.includes('srflx') ? 'SRFLX' : 'HOST'
+        console.log('ICE candidate:', candidateType, event.candidate.candidate.substring(0, 80))
         ws.send(JSON.stringify({
           type: 'candidate',
           payload: {
@@ -176,22 +199,45 @@ async function startScreenShare() {
       }
     }
 
+    pc.oniceconnectionstatechange = () => {
+      console.log('ICE connection state:', pc?.iceConnectionState)
+      if (pc?.iceConnectionState === 'connected') {
+        console.log('ICE CONNECTED!')
+        isStreaming.value = true
+      } else if (pc?.iceConnectionState === 'failed') {
+        console.log('ICE FAILED')
+        error.value = 'Verbindung fehlgeschlagen'
+      }
+    }
+
     pc.onconnectionstatechange = () => {
       console.log('Connection state:', pc?.connectionState)
     }
 
+    pc.onicegatheringstatechange = () => {
+      console.log('PC#' + (pc as any)?._id, 'ICE gathering state:', pc?.iceGatheringState)
+      if (pc?.iceGatheringState === 'complete') {
+        console.log('ICE gathering complete!')
+      }
+    }
+
     // Create and send offer
+    console.log('Creating offer...')
     const offer = await pc.createOffer()
+    console.log('Offer created, setting local description...')
     await pc.setLocalDescription(offer)
+    console.log('Local description set, sending offer via WS...')
 
     if (ws) {
       ws.send(JSON.stringify({
         type: 'offer',
         payload: { sdp: offer.sdp }
       }))
+      console.log('Offer sent')
     }
 
-    isStreaming.value = true
+    // Note: isStreaming will be set to true when ICE connects
+    // isStreaming.value = true
   } catch (e: any) {
     console.error('Failed to start screen share:', e)
     error.value = e.message || 'Bildschirmfreigabe fehlgeschlagen'
@@ -200,20 +246,47 @@ async function startScreenShare() {
 
 async function handleAnswer(payload: { sdp: string }) {
   if (pc) {
-    await pc.setRemoteDescription(new RTCSessionDescription({
-      type: 'answer',
-      sdp: payload.sdp
-    }))
+    console.log('Setting remote description (answer), PC state:', pc.signalingState)
+    console.log('Answer SDP ice-ufrag:', payload.sdp.match(/a=ice-ufrag:(\S+)/)?.[1])
+    console.log('Local SDP ice-ufrag:', pc.localDescription?.sdp.match(/a=ice-ufrag:(\S+)/)?.[1])
+    try {
+      await pc.setRemoteDescription(new RTCSessionDescription({
+        type: 'answer',
+        sdp: payload.sdp
+      }))
+      console.log('Remote description set, PC state:', pc.signalingState)
+      remoteDescriptionSet = true
+
+      // Process any candidates that arrived before remote description was set
+      if (pendingCandidates.length > 0) {
+        console.log('Processing', pendingCandidates.length, 'pending candidates')
+        for (const candidate of pendingCandidates) {
+          await pc.addIceCandidate(candidate)
+        }
+        pendingCandidates = []
+      }
+    } catch (e) {
+      console.error('Failed to set remote description:', e)
+    }
   }
 }
 
 async function handleCandidate(payload: { candidate: string; sdpMid?: string; sdpMLineIndex?: number }) {
   if (pc && payload.candidate) {
-    await pc.addIceCandidate(new RTCIceCandidate({
+    // Ensure at least one of sdpMid or sdpMLineIndex is set (browser requirement)
+    const candidate: RTCIceCandidateInit = {
       candidate: payload.candidate,
-      sdpMid: payload.sdpMid,
-      sdpMLineIndex: payload.sdpMLineIndex
-    }))
+      sdpMid: payload.sdpMid ?? '0',
+      sdpMLineIndex: payload.sdpMLineIndex ?? 0
+    }
+
+    if (!remoteDescriptionSet) {
+      // Queue candidate until remote description is set
+      console.log('Queuing candidate (remote description not set yet)')
+      pendingCandidates.push(candidate)
+    } else {
+      await pc.addIceCandidate(candidate)
+    }
   }
 }
 

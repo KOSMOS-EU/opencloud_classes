@@ -541,7 +541,12 @@ func (s *classesService) AdminDashboard(w http.ResponseWriter, r *http.Request) 
                 html += '<td>' + d.instructor_id + '</td>';
                 html += '<td>' + (d.share_count || 0) + '</td>';
                 html += '<td>' + formatDate(d.created_at) + '</td>';
-                html += '<td class="actions"><a href="/portal/admin/progress/' + d.id + '" class="btn btn-secondary">Fortschritt</a></td></tr>';
+                html += '<td class="actions"><a href="/portal/admin/progress/' + d.id + '" class="btn btn-secondary">Fortschritt</a>';
+                if (d.screencast_room_code) {
+                    const liveClass = d.screencast_active ? ' style="background:#4CAF50;"' : '';
+                    html += '<a href="/portal/screencast/' + d.screencast_room_code + '/cast" class="btn btn-primary"' + liveClass + '>Screen</a>';
+                }
+                html += '</td></tr>';
             });
             html += '</tbody></table>';
             document.getElementById('distributions-list').innerHTML = html;
@@ -805,7 +810,8 @@ func (s *classesService) adminSessionMiddleware(next http.Handler) http.Handler 
 
 		// Verify group membership is still valid (only for OIDC sessions, not token-auth)
 		if session.OIDCToken != "" {
-			isAdmin, err := auth.CheckGroupMembership(r.Context(), session.OIDCToken, s.config.PublicURL, s.config.API.AdminGroup)
+			// Use OIDC Issuer URL for Graph API (OpenCloud server), not classes service PublicURL
+			isAdmin, err := auth.CheckGroupMembership(r.Context(), session.OIDCToken, s.config.OIDC.Issuer, s.config.API.AdminGroup)
 			if err != nil {
 				s.logger.Debug().Err(err).Msg("admin session: group check failed, allowing cached session")
 				// Allow cached session if group check fails (e.g., network issue)
@@ -882,7 +888,8 @@ func (s *classesService) exchangeCode(ctx context.Context, code string) (*OIDCTo
 
 // getUserInfo fetches user info and groups from Graph API.
 func (s *classesService) getUserInfo(ctx context.Context, accessToken string) (*GraphMeResponse, error) {
-	url := s.config.PublicURL + "/graph/v1.0/me?$expand=memberOf"
+	// Use OIDC Issuer URL for Graph API (OpenCloud server), not classes service PublicURL
+	url := s.config.OIDC.Issuer + "/graph/v1.0/me?$expand=memberOf"
 
 	req, err := http.NewRequestWithContext(ctx, "GET", url, nil)
 	if err != nil {
