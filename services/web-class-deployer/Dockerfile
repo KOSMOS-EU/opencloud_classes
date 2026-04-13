@@ -16,4 +16,4 @@ COPY --from=builder /app/dist/ ./
 
 # The entrypoint copies the extension to the shared volume
 ENTRYPOINT ["/bin/sh"]
-CMD ["-c", "cp -R /usr/share/nginx/html/classes/ /apps/"]
+CMD ["-c", "rm -rf /apps/classes && cp -R /usr/share/nginx/html/classes/ /apps/"]

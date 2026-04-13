@@ -55,67 +55,53 @@ export default defineWebApplication({
     const { dispatchModal } = useModals()
     const authStore = useAuthStore()
 
-    const classesApiUrl = applicationConfig?.classesApiUrl || 'https://classes.brandis.eu/api/v1/classes'
+    const classesApiUrl = applicationConfig?.classesApiUrl
+    if (!classesApiUrl) {
+      console.error('[classes] classesApiUrl nicht konfiguriert! applicationConfig:', JSON.stringify(applicationConfig))
+    }
 
-    const fetchPreview = async (storageId: string, resourcePath: string): Promise<PreviewResponse> => {
+    const classesApiFetch = async (endpoint: string, body: object): Promise<any> => {
+      if (!classesApiUrl) {
+        throw new Error('Classes API nicht konfiguriert. In apps.yaml fehlt: classes.config.classesApiUrl')
+      }
+      const url = `${classesApiUrl}${endpoint}`
       let response: Response
       try {
-        response = await fetch(`${classesApiUrl}/preview`, {
+        response = await fetch(url, {
           method: 'POST',
           headers: {
             'Content-Type': 'application/json',
             'Authorization': `Bearer ${authStore.accessToken}`
           },
-          body: JSON.stringify({ storage_id: storageId, resource_path: resourcePath })
+          body: JSON.stringify(body)
         })
       } catch (e: any) {
-        throw new Error(`Netzwerkfehler: ${e.message || 'Server nicht erreichbar'}`)
+        throw new Error(`${url} nicht erreichbar: ${e.message}`)
       }
       if (!response.ok) {
         let errorMsg = `HTTP ${response.status}`
         try {
           const error = await response.json()
           errorMsg = error.error || error.message || errorMsg
-        } catch {
-          // JSON parse failed, use status
-        }
-        throw new Error(`Preview fehlgeschlagen: ${errorMsg}`)
+        } catch { /* ignore */ }
+        throw new Error(`${endpoint}: ${errorMsg}`)
       }
       return response.json()
     }
 
+    const fetchPreview = async (storageId: string, resourcePath: string): Promise<PreviewResponse> => {
+      return classesApiFetch('/preview', { storage_id: storageId, resource_path: resourcePath })
+    }
+
     const createShares = async (storageId: string, resourcePath: string, title: string, expirationHours: number, quizzes?: QuizInfo[], enableScreencast?: boolean) => {
-      let response: Response
-      try {
-        response = await fetch(`${classesApiUrl}/share`, {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${authStore.accessToken}`
-          },
-          body: JSON.stringify({
-            storage_id: storageId,
-            resource_path: resourcePath,
-            title,
-            expiration_hours: expirationHours,
-            quizzes: quizzes || [],
-            enable_screencast: enableScreencast || false
-          })
-        })
-      } catch (e: any) {
-        throw new Error(`Netzwerkfehler: ${e.message || 'Server nicht erreichbar'}`)
-      }
-      if (!response.ok) {
-        let errorMsg = `HTTP ${response.status}`
-        try {
-          const error = await response.json()
-          errorMsg = error.error || error.message || errorMsg
-        } catch {
-          // JSON parse failed, use status
-        }
-        throw new Error(`Shares erstellen fehlgeschlagen: ${errorMsg}`)
-      }
-      return response.json()
+      return classesApiFetch('/share', {
+        storage_id: storageId,
+        resource_path: resourcePath,
+        title,
+        expiration_hours: expirationHours,
+        quizzes: quizzes || [],
+        enable_screencast: enableScreencast || false
+      })
     }
 
     const handler = async ({ resources }: FileActionOptions) => {

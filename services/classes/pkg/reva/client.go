@@ -177,10 +177,14 @@ func (c *Client) ExchangeOIDCToken(ctx context.Context, oidcToken string) (strin
 		return "", "", fmt.Errorf("machine auth key not configured")
 	}
 
-	// Parse OIDC token claims (no signature verification - proxy already did that)
+	// Parse OIDC token claims - try JWT first, fall back to userinfo endpoint
 	claims, err := parseJWTClaims(oidcToken)
 	if err != nil {
-		return "", "", fmt.Errorf("failed to parse OIDC token: %w", err)
+		c.logger.Info().Msg("token is not JWT, trying userinfo endpoint")
+		claims, err = c.fetchUserInfo(oidcToken)
+		if err != nil {
+			return "", "", fmt.Errorf("failed to get user info: %w", err)
+		}
 	}
 
 	// Extract user identifier - try multiple claim types
@@ -236,6 +240,36 @@ func (c *Client) ExchangeOIDCToken(ctx context.Context, oidcToken string) (strin
 		Msg("successfully exchanged OIDC token for Reva token")
 
 	return res.Token, userID, nil
+}
+
+// fetchUserInfo calls the OIDC userinfo endpoint to get user claims from an opaque access token.
+func (c *Client) fetchUserInfo(accessToken string) (map[string]interface{}, error) {
+	userinfoURL := c.baseURL + "/konnect/v1/userinfo"
+
+	req, err := http.NewRequest("GET", userinfoURL, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+accessToken)
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, fmt.Errorf("userinfo request failed: %w", err)
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		body, _ := io.ReadAll(resp.Body)
+		return nil, fmt.Errorf("userinfo returned %d: %s", resp.StatusCode, string(body))
+	}
+
+	var claims map[string]interface{}
+	if err := json.NewDecoder(resp.Body).Decode(&claims); err != nil {
+		return nil, fmt.Errorf("failed to decode userinfo: %w", err)
+	}
+
+	c.logger.Info().Interface("claims", claims).Msg("got user info from userinfo endpoint")
+	return claims, nil
 }
 
 // parseJWTClaims extracts claims from a JWT without verifying the signature.
