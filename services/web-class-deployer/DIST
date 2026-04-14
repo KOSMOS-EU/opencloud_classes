@@ -1,0 +1,4 @@
+HOST=cloud.os.brandis.parthe.cloud
+APP=classes
+DEPLOY_DIR=dist
+BUILD_CMD="npm run build"
