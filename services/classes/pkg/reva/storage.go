@@ -238,6 +238,11 @@ func IsClassFile(name string) bool {
 	return strings.HasSuffix(strings.ToLower(name), ".class")
 }
 
+// IsSpaceClassFile checks if a filename in .classes/ is a valid class list (.md).
+func IsSpaceClassFile(name string) bool {
+	return strings.HasSuffix(strings.ToLower(name), ".md")
+}
+
 // FindClassFile searches for a valid class file in the given directory.
 func FindClassFile(ctx context.Context, storage Storage, ref StorageRef) (string, error) {
 	files, err := storage.ListDir(ctx, ref)
@@ -265,14 +270,38 @@ func FindClassFile(ctx context.Context, storage Storage, ref StorageRef) (string
 	}
 }
 
+// FindSpaceClassFiles searches .classes/ in the space root for .md class list files.
+// Returns the list of found filenames (relative to .classes/).
+func FindSpaceClassFiles(ctx context.Context, storage Storage, storageID string) ([]string, error) {
+	ref := StorageRef{StorageID: storageID, Path: "/.classes"}
+	files, err := storage.ListDir(ctx, ref)
+	if err != nil {
+		return nil, fmt.Errorf("no .classes/ directory in space root: %w", err)
+	}
+
+	var classFiles []string
+	for _, f := range files {
+		if f.IsDir {
+			continue
+		}
+		if IsSpaceClassFile(f.Name) {
+			classFiles = append(classFiles, f.Name)
+		}
+	}
+	return classFiles, nil
+}
+
 // FolderScanResult contains all relevant files found in a single folder scan.
 type FolderScanResult struct {
-	ClassFile     string   // The *.class file (class list)
-	QuizFiles     []string // All .quiz files
-	RendererFiles []string // All .quizx files
+	ClassFile      string   // The class list filename
+	ClassFilePath  string   // Full path to the class file (for reading)
+	ClassFromSpace bool     // true if class file comes from .classes/ in space root
+	QuizFiles      []string // All .quiz files
+	RendererFiles  []string // All .quizx files
 }
 
 // ScanFolder scans a folder once and returns CLASS file, quiz files, and renderer files.
+// If no .class file is found in the folder, it falls back to .classes/*.md in the space root.
 func ScanFolder(ctx context.Context, storage Storage, ref StorageRef) (*FolderScanResult, error) {
 	files, err := storage.ListDir(ctx, ref)
 	if err != nil {
@@ -305,12 +334,29 @@ func ScanFolder(ctx context.Context, storage Storage, ref StorageRef) (*FolderSc
 		}
 	}
 
-	// Validate class file
+	// Validate class file — local folder first
 	switch len(classFiles) {
 	case 0:
-		return nil, fmt.Errorf("keine Klassenliste gefunden (erwartet: *.class Datei)")
+		// Fallback: search .classes/ in space root
+		spaceClassFiles, err := FindSpaceClassFiles(ctx, storage, ref.StorageID)
+		if err != nil || len(spaceClassFiles) == 0 {
+			return nil, fmt.Errorf("keine Klassenliste gefunden (weder *.class im Ordner noch .classes/*.md im Space)")
+		}
+		if len(spaceClassFiles) == 1 {
+			result.ClassFile = spaceClassFiles[0]
+			result.ClassFilePath = filepath.Join("/.classes", spaceClassFiles[0])
+			result.ClassFromSpace = true
+		} else {
+			// Multiple space class files — use the first one for now
+			// TODO: let the user choose in the dialog
+			result.ClassFile = spaceClassFiles[0]
+			result.ClassFilePath = filepath.Join("/.classes", spaceClassFiles[0])
+			result.ClassFromSpace = true
+		}
 	case 1:
 		result.ClassFile = classFiles[0]
+		result.ClassFilePath = filepath.Join(ref.Path, classFiles[0])
+		result.ClassFromSpace = false
 	default:
 		return nil, fmt.Errorf("mehrere Klassenlisten gefunden: %s", strings.Join(classFiles, ", "))
 	}

@@ -32,6 +32,7 @@ type PreviewRequest struct {
 // PreviewResponse contains the preview information for a class distribution.
 type PreviewResponse struct {
 	ClassFile         string      `json:"classFile"`
+	ClassFromSpace    bool        `json:"classFromSpace"`    // true if class file comes from .classes/ in space root
 	Students          []string    `json:"students"`
 	StudentCount      int         `json:"studentCount"`
 	SuggestedTaskName string      `json:"suggestedTaskName"`
@@ -123,12 +124,14 @@ func (s *classesService) Preview(w http.ResponseWriter, r *http.Request) {
 
 	s.logger.Info().
 		Str("classFile", scanResult.ClassFile).
+		Bool("fromSpace", scanResult.ClassFromSpace).
 		Int("quizCount", len(scanResult.QuizFiles)).
 		Int("rendererCount", len(scanResult.RendererFiles)).
 		Msg("folder scan complete")
 
-	// Read and parse class file
-	classFileRef := reva.StorageRef{StorageID: req.StorageID, Path: filepath.Join(req.ResourcePath, scanResult.ClassFile)}
+	// Read and parse class file (ClassFilePath already has the correct path,
+	// whether from the folder itself or from .classes/ in space root)
+	classFileRef := reva.StorageRef{StorageID: req.StorageID, Path: scanResult.ClassFilePath}
 	content, err := s.storage.ReadFile(ctx, classFileRef)
 	if err != nil {
 		s.logger.Error().Err(err).Str("path", classFileRef.Path).Msg("failed to read class file")
@@ -153,6 +156,7 @@ func (s *classesService) Preview(w http.ResponseWriter, r *http.Request) {
 
 	response := PreviewResponse{
 		ClassFile:         scanResult.ClassFile,
+		ClassFromSpace:    scanResult.ClassFromSpace,
 		Students:          students,
 		StudentCount:      len(students),
 		SuggestedTaskName: suggestedTaskName,
@@ -294,22 +298,27 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 	// Create storage reference
 	ref := reva.StorageRef{StorageID: req.StorageID, Path: resourcePath}
 
-	// Find class file using storage abstraction
-	classFileName, err := reva.FindClassFile(ctx, s.storage, ref)
+	// Scan folder for class file (with fallback to .classes/ in space root)
+	scanResult, err := reva.ScanFolder(ctx, s.storage, ref)
 	if err != nil {
-		s.logger.Error().Err(err).Str("path", resourcePath).Str("storageId", req.StorageID).Msg("failed to find class file")
+		s.logger.Error().Err(err).Str("path", resourcePath).Str("storageId", req.StorageID).Msg("failed to scan folder")
 		render.Status(r, http.StatusBadRequest)
 		render.JSON(w, r, map[string]string{"error": err.Error()})
 		return
 	}
 
+	s.logger.Info().
+		Str("classFile", scanResult.ClassFile).
+		Bool("fromSpace", scanResult.ClassFromSpace).
+		Msg("class file found for sharing")
+
 	// Read and parse class file
-	classFileRef := reva.StorageRef{StorageID: req.StorageID, Path: filepath.Join(resourcePath, classFileName)}
+	classFileRef := reva.StorageRef{StorageID: req.StorageID, Path: scanResult.ClassFilePath}
 	content, err := s.storage.ReadFile(ctx, classFileRef)
 	if err != nil {
 		s.logger.Error().Err(err).Str("path", classFileRef.Path).Msg("failed to read class file")
 		render.Status(r, http.StatusBadRequest)
-		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to read %s: %v", classFileName, err)})
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to read %s: %v", scanResult.ClassFile, err)})
 		return
 	}
 
@@ -317,7 +326,7 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		s.logger.Error().Err(err).Str("path", classFileRef.Path).Msg("failed to parse class file")
 		render.Status(r, http.StatusBadRequest)
-		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to parse %s: %v", classFileName, err)})
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to parse %s: %v", scanResult.ClassFile, err)})
 		return
 	}
 
