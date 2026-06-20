@@ -12,6 +12,7 @@ import {
 } from '@opencloud-eu/web-pkg'
 import { computed, unref, ref, reactive } from 'vue'
 import ShareWithClassModal from './components/ShareWithClassModal.vue'
+import ShareThemaModal from './components/ShareThemaModal.vue'
 
 const applicationId = 'classes'
 
@@ -41,6 +42,7 @@ interface QuizInfo {
 
 interface PreviewResponse {
   classFile: string
+  classFromSpace?: boolean
   students: string[]
   studentCount: number
   suggestedTaskName: string
@@ -104,6 +106,15 @@ export default defineWebApplication({
       })
     }
 
+    const shareThema = async (storageId: string, resourcePath: string, title: string, expirationHours: number) => {
+      return classesApiFetch('/share-thema', {
+        storage_id: storageId,
+        resource_path: resourcePath,
+        title,
+        expiration_hours: expirationHours
+      })
+    }
+
     const handler = async ({ resources }: FileActionOptions) => {
       const resource = resources[0]
       const storageId = resource.storageId || ''
@@ -160,6 +171,54 @@ export default defineWebApplication({
       }
     }
 
+    // Handler for "Thema verteilen" — creates one shared link for all students
+    const themaHandler = async ({ resources }: FileActionOptions) => {
+      const resource = resources[0]
+      const storageId = resource.storageId || ''
+      const resourcePath = resource.path
+
+      try {
+        const preview = await fetchPreview(storageId, resourcePath)
+
+        const formState = reactive({
+          taskName: preview.suggestedTaskName,
+          expirationHours: 720 // 1 month default for learn topics
+        })
+
+        dispatchModal({
+          title: 'Thema verteilen',
+          customComponent: ShareThemaModal,
+          customComponentAttrs: () => ({
+            preview,
+            formState
+          }),
+          confirmText: 'Verteilen',
+          onConfirm: async () => {
+            try {
+              const result = await shareThema(storageId, resourcePath, formState.taskName, formState.expirationHours)
+              showMessage({
+                title: 'Thema verteilt',
+                desc: `${result.studentCount} Schüler sehen "${formState.taskName}" jetzt in ihrem Portal`
+              })
+            } catch (error: any) {
+              showErrorMessage({
+                title: 'Fehler beim Verteilen',
+                desc: error.message || String(error),
+                errors: [error]
+              })
+              throw error
+            }
+          }
+        })
+      } catch (error: any) {
+        showErrorMessage({
+          title: 'Kann Thema nicht verteilen',
+          desc: error.message || String(error),
+          errors: [error]
+        })
+      }
+    }
+
     // App info - like ucm-viewer
     const appInfo: ApplicationInformation = {
       name: 'Classes',
@@ -195,9 +254,39 @@ export default defineWebApplication({
       }
     })
 
+    // Action for "Thema verteilen" — visible only on folders with oy.app metadata (leaf thema folders)
+    const shareThemaAction = computed<FileAction>(() => {
+      return {
+        name: 'share-thema',
+        icon: 'book-open',
+        category: 'share',
+        label: () => $gettext('Thema verteilen'),
+        handler: (args: FileActionOptions) => loadingService.addTask(() => themaHandler(args)),
+        isVisible: ({ resources }) => {
+          if (resources.length !== 1) return false
+          const resource = resources[0]
+          if (!resource.isFolder) return false
+          // Check for oy.app metadata — marks this as a leaf thema folder
+          const app = (resource as any).extraProps?.['oc:oy.app']
+          return !!app
+        },
+        componentType: 'button',
+        class: 'oc-files-actions-share-thema'
+      }
+    })
+
+    const themaActionExtension = computed<ActionExtension>(() => {
+      return {
+        id: 'com.github.opencloud-eu.classes.share-thema',
+        type: 'action',
+        extensionPointIds: ['global.files.context-actions'],
+        action: unref(shareThemaAction)
+      }
+    })
+
     return {
       appInfo,
-      extensions: computed(() => [unref(actionExtension)])
+      extensions: computed(() => [unref(actionExtension), unref(themaActionExtension)])
     }
   }
 })

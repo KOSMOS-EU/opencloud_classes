@@ -3,6 +3,7 @@ package svc
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -126,12 +127,22 @@ func (s *classesService) GetAssignments(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
-	// Enrich assignments with quiz and screencast information
+	// Enrich assignments with quiz, screencast, and thema information
 	for _, assignment := range assignments {
 		// Get the share to find the distribution ID
 		share, err := s.store.GetShare(ctx, assignment.ID)
 		if err != nil || share == nil {
 			continue
+		}
+
+		// For learn-type assignments, generate thema launch token
+		if assignment.Type == "learn" {
+			themaToken, err := s.generateThemaLaunchToken(studentID, share.ClassDistributionID)
+			if err != nil {
+				s.logger.Warn().Err(err).Msg("failed to generate thema launch token")
+			} else {
+				assignment.ShareLink = fmt.Sprintf("%s/portal/thema/%s?token=%s", s.config.PublicURL, share.ClassDistributionID, themaToken)
+			}
 		}
 
 		// Get quizzes for this distribution
@@ -352,6 +363,7 @@ type AdminStudentInfo struct {
 type AdminDistributionInfo struct {
 	ID                 string `json:"id"`
 	Title              string `json:"title"`
+	Type               string `json:"type"`
 	InstructorID       string `json:"instructor_id"`
 	ShareCount         int    `json:"share_count"`
 	CreatedAt          int64  `json:"created_at"`
@@ -433,6 +445,7 @@ func (s *classesService) AdminListDistributions(w http.ResponseWriter, r *http.R
 		info := AdminDistributionInfo{
 			ID:           dist.ID,
 			Title:        dist.Title,
+			Type:         dist.Type,
 			InstructorID: dist.InstructorID,
 			ShareCount:   len(shares),
 			CreatedAt:    dist.CreatedAt.Unix(),

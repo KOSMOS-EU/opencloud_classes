@@ -78,6 +78,7 @@ func NewService(opts ...Option) (Service, error) {
 			r.Use(svc.userTokenMiddleware) // Extract user token from Authorization header
 			r.Post("/preview", svc.Preview)
 			r.Post("/share", svc.ShareWithClass)
+			r.Post("/share-thema", svc.ShareThema)
 			r.Get("/{classId}/shares", svc.GetClassShares)
 			r.Delete("/{classId}/shares", svc.RevokeClassShares)
 
@@ -102,7 +103,14 @@ func NewService(opts ...Option) (Service, error) {
 			r.Route("/api", func(r chi.Router) {
 				r.Use(svc.portalAuthMiddleware)
 				r.Get("/assignments", svc.GetAssignments)
+				r.Get("/thema/{distributionId}", svc.GetThemaContent)
+				r.Get("/thema/{distributionId}/status", svc.GetThemaStatus)
+				r.Post("/thema/{distributionId}/task/{filename}/complete", svc.CompleteTask)
+				r.Post("/thema/{distributionId}/rate", svc.RateThema)
 			})
+
+			// Thema endpoint - content from space, auth via launch token in query
+			r.Get("/thema/{distributionId}", svc.ServeThema)
 
 			// Quiz endpoints - quiz data from DB
 			// No auth needed - student ID comes from launch token in URL
@@ -147,6 +155,10 @@ func NewService(opts ...Option) (Service, error) {
 					r.Get("/api/progress/export", svc.AdminExportProgress)
 					r.Get("/api/quizzes", svc.AdminListQuizzesV2)
 					r.Get("/api/quiz/{quizId}/detail", svc.AdminGetQuizDetail)
+
+					// Thema progress (learn distributions)
+					r.Get("/api/thema/{distributionId}/progress", svc.AdminGetThemaProgress)
+					r.Post("/api/thema/{distributionId}/confirm/{studentId}/{filename}", svc.AdminConfirmTask)
 				})
 			})
 

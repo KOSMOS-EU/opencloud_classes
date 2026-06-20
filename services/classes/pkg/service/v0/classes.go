@@ -454,6 +454,149 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 	render.JSON(w, r, response)
 }
 
+// ShareThemaRequest is the request body for sharing a learning topic.
+type ShareThemaRequest struct {
+	StorageID       string `json:"storage_id"`
+	ResourcePath    string `json:"resource_path"`
+	Title           string `json:"title,omitempty"`
+	ExpirationHours int    `json:"expiration_hours,omitempty"`
+}
+
+// ShareThemaResponse is the response for sharing a learning topic.
+type ShareThemaResponse struct {
+	ClassID      string `json:"classId"`
+	StudentCount int    `json:"studentCount"`
+}
+
+// ShareThema handles the "share learning topic" operation.
+// No public link — classes renders the thema content itself from the space.
+// Students see a "Thema" button in their assignment that opens the classes thema renderer.
+func (s *classesService) ShareThema(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+
+	var req ShareThemaRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		s.logger.Error().Err(err).Msg("failed to decode share thema request")
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "invalid request body"})
+		return
+	}
+
+	if req.ResourcePath == "" {
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "resource_path is required"})
+		return
+	}
+
+	ref := reva.StorageRef{StorageID: req.StorageID, Path: req.ResourcePath}
+
+	// Scan folder for class file (with fallback to .classes/ in space root)
+	scanResult, err := reva.ScanFolder(ctx, s.storage, ref)
+	if err != nil {
+		s.logger.Error().Err(err).Str("path", req.ResourcePath).Msg("failed to scan folder for thema")
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": err.Error()})
+		return
+	}
+
+	// Read and parse class file
+	classFileRef := reva.StorageRef{StorageID: req.StorageID, Path: scanResult.ClassFilePath}
+	content, err := s.storage.ReadFile(ctx, classFileRef)
+	if err != nil {
+		s.logger.Error().Err(err).Str("path", classFileRef.Path).Msg("failed to read class file")
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to read %s: %v", scanResult.ClassFile, err)})
+		return
+	}
+
+	students, err := reva.ParseClassFile(content)
+	if err != nil {
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to parse %s: %v", scanResult.ClassFile, err)})
+		return
+	}
+
+	if len(students) == 0 {
+		render.Status(r, http.StatusBadRequest)
+		render.JSON(w, r, map[string]string{"error": "Klassenliste ist leer"})
+		return
+	}
+
+	// Set expiration
+	expHours := req.ExpirationHours
+	if expHours <= 0 {
+		expHours = s.config.DefaultShareExpiration
+	}
+	expiresAt := time.Now().Add(time.Duration(expHours) * time.Hour)
+
+	// Title from request or folder name
+	title := req.Title
+	if title == "" {
+		title = filepath.Base(req.ResourcePath)
+	}
+
+	// Get instructor
+	instructor := reva.GetUsername(ctx)
+	if instructor == "" {
+		instructor = "unknown"
+	}
+
+	// Create distribution record with type "learn"
+	// SourceResourceID stores storageID:path so the thema renderer can fetch content later
+	classID := uuid.New().String()
+	dist := &db.ClassDistribution{
+		ID:               classID,
+		SourceResourceID: req.StorageID + ":" + req.ResourcePath,
+		InstructorID:     instructor,
+		Title:            title,
+		Type:             "learn",
+		CreatedAt:        time.Now(),
+	}
+	if err := s.store.CreateDistribution(ctx, dist); err != nil {
+		s.logger.Error().Err(err).Msg("failed to create distribution")
+		render.Status(r, http.StatusInternalServerError)
+		render.JSON(w, r, map[string]string{"error": "failed to create distribution"})
+		return
+	}
+
+	// Create share record for each student (no public link — classes renders content itself)
+	for _, studentID := range students {
+		student, _ := s.store.GetStudent(ctx, studentID)
+		if student == nil {
+			s.store.CreateStudent(ctx, studentID, "")
+		}
+
+		share := &db.StudentShare{
+			ID:                  uuid.New().String(),
+			ClassDistributionID: classID,
+			StudentID:           studentID,
+			ShareToken:          classID, // use distribution ID as reference token
+			ShareLink:           fmt.Sprintf("%s/portal/thema/%s", s.config.PublicURL, classID),
+			WebDAVLink:          "",
+			Password:            "",
+			FolderPath:          req.ResourcePath,
+			ExpiresAt:           expiresAt,
+			CreatedAt:           time.Now(),
+		}
+		if err := s.store.SaveShare(ctx, share); err != nil {
+			s.logger.Error().Err(err).Str("student", studentID).Msg("failed to save learn share")
+		}
+	}
+
+	s.logger.Info().
+		Str("classId", classID).
+		Str("title", title).
+		Int("students", len(students)).
+		Str("source", req.StorageID+":"+req.ResourcePath).
+		Msg("thema shared with class (classes renders content)")
+
+	render.Status(r, http.StatusOK)
+	render.JSON(w, r, ShareThemaResponse{
+		ClassID:      classID,
+		StudentCount: len(students),
+	})
+}
+
 // createStudentShare creates a share for a single student.
 func (s *classesService) createStudentShare(
 	ctx context.Context,

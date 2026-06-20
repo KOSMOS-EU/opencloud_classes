@@ -45,6 +45,19 @@ type Store interface {
 	// Progress operations
 	GetProgressMatrix(ctx context.Context, distributionID string) (*ProgressMatrix, error)
 
+	// Thema task result operations
+	SetTaskCompleted(ctx context.Context, distributionID, studentID, taskFilename string) error
+	SetTaskUncompleted(ctx context.Context, distributionID, studentID, taskFilename string) error
+	ConfirmTask(ctx context.Context, distributionID, studentID, taskFilename, teacherID string) error
+	UnconfirmTask(ctx context.Context, distributionID, studentID, taskFilename string) error
+	GetTaskResults(ctx context.Context, distributionID, studentID string) ([]*ThemaTaskResult, error)
+	GetAllTaskResults(ctx context.Context, distributionID string) ([]*ThemaTaskResult, error)
+
+	// Thema rating operations
+	SetThemaRating(ctx context.Context, distributionID, studentID string, rating int) error
+	GetThemaRating(ctx context.Context, distributionID, studentID string) (*ThemaRating, error)
+	GetThemaRatings(ctx context.Context, distributionID string) ([]*ThemaRating, error)
+
 	// Screencast room operations
 	CreateScreencastRoom(ctx context.Context, room *ScreencastRoom) error
 	GetScreencastRoom(ctx context.Context, id string) (*ScreencastRoom, error)

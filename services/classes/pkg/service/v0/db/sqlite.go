@@ -2,8 +2,10 @@ package db
 
 import (
 	"context"
+	"crypto/rand"
 	"database/sql"
 	"errors"
+	"fmt"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -134,6 +136,49 @@ func (s *SQLiteStore) migrate() error {
 	// Migration: Add webdav_link column if it doesn't exist (for existing databases)
 	_, _ = s.db.Exec("ALTER TABLE student_shares ADD COLUMN webdav_link TEXT DEFAULT ''")
 
+	// Migration: Add type column to class_distributions (default "assignment")
+	_, _ = s.db.Exec("ALTER TABLE class_distributions ADD COLUMN type TEXT DEFAULT 'assignment'")
+
+	// Thema task results
+	_, err = s.db.Exec(`
+	CREATE TABLE IF NOT EXISTS thema_task_results (
+		id TEXT PRIMARY KEY,
+		distribution_id TEXT NOT NULL,
+		student_id TEXT NOT NULL,
+		task_filename TEXT NOT NULL,
+		is_completed BOOLEAN DEFAULT FALSE,
+		completed_at TIMESTAMP,
+		confirmed_by TEXT DEFAULT '',
+		confirmed_at TIMESTAMP,
+		UNIQUE(distribution_id, student_id, task_filename),
+		FOREIGN KEY (distribution_id) REFERENCES class_distributions(id) ON DELETE CASCADE,
+		FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+	);
+	CREATE INDEX IF NOT EXISTS idx_thema_task_results_dist ON thema_task_results(distribution_id);
+	CREATE INDEX IF NOT EXISTS idx_thema_task_results_student ON thema_task_results(student_id);
+	`)
+	if err != nil {
+		return err
+	}
+
+	// Thema ratings (thumbs up/down)
+	_, err = s.db.Exec(`
+	CREATE TABLE IF NOT EXISTS thema_ratings (
+		id TEXT PRIMARY KEY,
+		distribution_id TEXT NOT NULL,
+		student_id TEXT NOT NULL,
+		rating INTEGER NOT NULL,
+		created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+		UNIQUE(distribution_id, student_id),
+		FOREIGN KEY (distribution_id) REFERENCES class_distributions(id) ON DELETE CASCADE,
+		FOREIGN KEY (student_id) REFERENCES students(id) ON DELETE CASCADE
+	);
+	CREATE INDEX IF NOT EXISTS idx_thema_ratings_dist ON thema_ratings(distribution_id);
+	`)
+	if err != nil {
+		return err
+	}
+
 	return nil
 }
 
@@ -223,9 +268,13 @@ func (s *SQLiteStore) DeleteStudent(ctx context.Context, id string) error {
 
 // CreateDistribution creates a new class distribution.
 func (s *SQLiteStore) CreateDistribution(ctx context.Context, dist *ClassDistribution) error {
+	distType := dist.Type
+	if distType == "" {
+		distType = "assignment"
+	}
 	_, err := s.db.ExecContext(ctx,
-		"INSERT INTO class_distributions (id, source_resource_id, instructor_id, title) VALUES (?, ?, ?, ?)",
-		dist.ID, dist.SourceResourceID, dist.InstructorID, dist.Title)
+		"INSERT INTO class_distributions (id, source_resource_id, instructor_id, title, type) VALUES (?, ?, ?, ?, ?)",
+		dist.ID, dist.SourceResourceID, dist.InstructorID, dist.Title, distType)
 	return err
 }
 
@@ -233,8 +282,8 @@ func (s *SQLiteStore) CreateDistribution(ctx context.Context, dist *ClassDistrib
 func (s *SQLiteStore) GetDistribution(ctx context.Context, id string) (*ClassDistribution, error) {
 	var dist ClassDistribution
 	err := s.db.QueryRowContext(ctx,
-		"SELECT id, source_resource_id, instructor_id, title, created_at FROM class_distributions WHERE id = ?",
-		id).Scan(&dist.ID, &dist.SourceResourceID, &dist.InstructorID, &dist.Title, &dist.CreatedAt)
+		"SELECT id, source_resource_id, instructor_id, title, COALESCE(type, 'assignment'), created_at FROM class_distributions WHERE id = ?",
+		id).Scan(&dist.ID, &dist.SourceResourceID, &dist.InstructorID, &dist.Title, &dist.Type, &dist.CreatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -247,7 +296,7 @@ func (s *SQLiteStore) GetDistribution(ctx context.Context, id string) (*ClassDis
 // ListDistributions lists all distributions for an instructor.
 func (s *SQLiteStore) ListDistributions(ctx context.Context, instructorID string) ([]*ClassDistribution, error) {
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT id, source_resource_id, instructor_id, title, created_at FROM class_distributions WHERE instructor_id = ? ORDER BY created_at DESC",
+		"SELECT id, source_resource_id, instructor_id, title, COALESCE(type, 'assignment'), created_at FROM class_distributions WHERE instructor_id = ? ORDER BY created_at DESC",
 		instructorID)
 	if err != nil {
 		return nil, err
@@ -257,7 +306,7 @@ func (s *SQLiteStore) ListDistributions(ctx context.Context, instructorID string
 	var distributions []*ClassDistribution
 	for rows.Next() {
 		var dist ClassDistribution
-		if err := rows.Scan(&dist.ID, &dist.SourceResourceID, &dist.InstructorID, &dist.Title, &dist.CreatedAt); err != nil {
+		if err := rows.Scan(&dist.ID, &dist.SourceResourceID, &dist.InstructorID, &dist.Title, &dist.Type, &dist.CreatedAt); err != nil {
 			return nil, err
 		}
 		distributions = append(distributions, &dist)
@@ -305,7 +354,7 @@ func (s *SQLiteStore) GetStudentAssignments(ctx context.Context, studentID strin
 	// Show assignments that haven't expired or expired within the last 24 hours
 	cutoffTime := time.Now().Add(-24 * time.Hour)
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT ss.id, cd.title, ss.share_link, COALESCE(ss.webdav_link, ''), ss.created_at, ss.expires_at, cd.instructor_id
+		`SELECT ss.id, cd.title, COALESCE(cd.type, 'assignment'), ss.share_link, COALESCE(ss.webdav_link, ''), ss.created_at, ss.expires_at, cd.instructor_id
 		FROM student_shares ss
 		JOIN class_distributions cd ON ss.class_distribution_id = cd.id
 		WHERE ss.student_id = ? AND ss.expires_at > ?
@@ -320,7 +369,7 @@ func (s *SQLiteStore) GetStudentAssignments(ctx context.Context, studentID strin
 	for rows.Next() {
 		var a Assignment
 		var instructorID string
-		if err := rows.Scan(&a.ID, &a.Title, &a.ShareLink, &a.WebDAVLink, &a.CreatedAt, &a.ExpiresAt, &instructorID); err != nil {
+		if err := rows.Scan(&a.ID, &a.Title, &a.Type, &a.ShareLink, &a.WebDAVLink, &a.CreatedAt, &a.ExpiresAt, &instructorID); err != nil {
 			return nil, err
 		}
 		a.InstructorName = instructorID // Could be resolved to actual name
@@ -381,7 +430,7 @@ func (s *SQLiteStore) ListAllStudents(ctx context.Context) ([]*Student, error) {
 // ListAllDistributions returns all distributions (for admin).
 func (s *SQLiteStore) ListAllDistributions(ctx context.Context) ([]*ClassDistribution, error) {
 	rows, err := s.db.QueryContext(ctx,
-		"SELECT id, source_resource_id, instructor_id, title, created_at FROM class_distributions ORDER BY created_at DESC")
+		"SELECT id, source_resource_id, instructor_id, title, COALESCE(type, 'assignment'), created_at FROM class_distributions ORDER BY created_at DESC")
 	if err != nil {
 		return nil, err
 	}
@@ -390,7 +439,7 @@ func (s *SQLiteStore) ListAllDistributions(ctx context.Context) ([]*ClassDistrib
 	var distributions []*ClassDistribution
 	for rows.Next() {
 		var dist ClassDistribution
-		if err := rows.Scan(&dist.ID, &dist.SourceResourceID, &dist.InstructorID, &dist.Title, &dist.CreatedAt); err != nil {
+		if err := rows.Scan(&dist.ID, &dist.SourceResourceID, &dist.InstructorID, &dist.Title, &dist.Type, &dist.CreatedAt); err != nil {
 			return nil, err
 		}
 		distributions = append(distributions, &dist)
@@ -967,4 +1016,166 @@ func (s *SQLiteStore) UpdateScreencastRoomActive(ctx context.Context, roomCode s
 func (s *SQLiteStore) DeleteScreencastRoom(ctx context.Context, id string) error {
 	_, err := s.db.ExecContext(ctx, "DELETE FROM screencast_rooms WHERE id = ?", id)
 	return err
+}
+
+// === Thema Task Result Methods ===
+
+// SetTaskCompleted marks a task as completed for a student.
+func (s *SQLiteStore) SetTaskCompleted(ctx context.Context, distributionID, studentID, taskFilename string) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO thema_task_results (id, distribution_id, student_id, task_filename, is_completed, completed_at)
+		VALUES (?, ?, ?, ?, TRUE, CURRENT_TIMESTAMP)
+		ON CONFLICT(distribution_id, student_id, task_filename) DO UPDATE SET
+			is_completed = TRUE, completed_at = CURRENT_TIMESTAMP`,
+		newID(), distributionID, studentID, taskFilename)
+	return err
+}
+
+// ConfirmTask marks a task as confirmed by a teacher.
+func (s *SQLiteStore) ConfirmTask(ctx context.Context, distributionID, studentID, taskFilename, teacherID string) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE thema_task_results SET confirmed_by = ?, confirmed_at = CURRENT_TIMESTAMP
+		WHERE distribution_id = ? AND student_id = ? AND task_filename = ?`,
+		teacherID, distributionID, studentID, taskFilename)
+	return err
+}
+
+// UnconfirmTask removes teacher confirmation from a task.
+func (s *SQLiteStore) UnconfirmTask(ctx context.Context, distributionID, studentID, taskFilename string) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE thema_task_results SET confirmed_by = '', confirmed_at = NULL
+		WHERE distribution_id = ? AND student_id = ? AND task_filename = ?`,
+		distributionID, studentID, taskFilename)
+	return err
+}
+
+// SetTaskUncompleted marks a task as not completed for a student.
+func (s *SQLiteStore) SetTaskUncompleted(ctx context.Context, distributionID, studentID, taskFilename string) error {
+	_, err := s.db.ExecContext(ctx,
+		`UPDATE thema_task_results SET is_completed = FALSE, completed_at = NULL
+		WHERE distribution_id = ? AND student_id = ? AND task_filename = ?`,
+		distributionID, studentID, taskFilename)
+	return err
+}
+
+// GetTaskResults retrieves all task results for a student in a distribution.
+func (s *SQLiteStore) GetTaskResults(ctx context.Context, distributionID, studentID string) ([]*ThemaTaskResult, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, distribution_id, student_id, task_filename, is_completed, completed_at, COALESCE(confirmed_by, ''), confirmed_at
+		FROM thema_task_results WHERE distribution_id = ? AND student_id = ?`,
+		distributionID, studentID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var results []*ThemaTaskResult
+	for rows.Next() {
+		var r ThemaTaskResult
+		var completedAt, confirmedAt sql.NullTime
+		if err := rows.Scan(&r.ID, &r.DistributionID, &r.StudentID, &r.TaskFilename, &r.IsCompleted, &completedAt, &r.ConfirmedBy, &confirmedAt); err != nil {
+			return nil, err
+		}
+		if completedAt.Valid {
+			r.CompletedAt = &completedAt.Time
+		}
+		if confirmedAt.Valid {
+			r.ConfirmedAt = &confirmedAt.Time
+		}
+		results = append(results, &r)
+	}
+	return results, rows.Err()
+}
+
+// GetAllTaskResults retrieves all task results for a distribution (admin).
+func (s *SQLiteStore) GetAllTaskResults(ctx context.Context, distributionID string) ([]*ThemaTaskResult, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, distribution_id, student_id, task_filename, is_completed, completed_at, COALESCE(confirmed_by, ''), confirmed_at
+		FROM thema_task_results WHERE distribution_id = ?`,
+		distributionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var results []*ThemaTaskResult
+	for rows.Next() {
+		var r ThemaTaskResult
+		var completedAt, confirmedAt sql.NullTime
+		if err := rows.Scan(&r.ID, &r.DistributionID, &r.StudentID, &r.TaskFilename, &r.IsCompleted, &completedAt, &r.ConfirmedBy, &confirmedAt); err != nil {
+			return nil, err
+		}
+		if completedAt.Valid {
+			r.CompletedAt = &completedAt.Time
+		}
+		if confirmedAt.Valid {
+			r.ConfirmedAt = &confirmedAt.Time
+		}
+		results = append(results, &r)
+	}
+	return results, rows.Err()
+}
+
+// === Thema Rating Methods ===
+
+// SetThemaRating sets or updates a student's rating for a thema.
+func (s *SQLiteStore) SetThemaRating(ctx context.Context, distributionID, studentID string, rating int) error {
+	_, err := s.db.ExecContext(ctx,
+		`INSERT INTO thema_ratings (id, distribution_id, student_id, rating)
+		VALUES (?, ?, ?, ?)
+		ON CONFLICT(distribution_id, student_id) DO UPDATE SET rating = excluded.rating`,
+		newID(), distributionID, studentID, rating)
+	return err
+}
+
+// GetThemaRating retrieves a student's rating for a thema.
+func (s *SQLiteStore) GetThemaRating(ctx context.Context, distributionID, studentID string) (*ThemaRating, error) {
+	var r ThemaRating
+	err := s.db.QueryRowContext(ctx,
+		`SELECT id, distribution_id, student_id, rating, created_at
+		FROM thema_ratings WHERE distribution_id = ? AND student_id = ?`,
+		distributionID, studentID).Scan(&r.ID, &r.DistributionID, &r.StudentID, &r.Rating, &r.CreatedAt)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &r, nil
+}
+
+// GetThemaRatings retrieves all ratings for a thema (admin).
+func (s *SQLiteStore) GetThemaRatings(ctx context.Context, distributionID string) ([]*ThemaRating, error) {
+	rows, err := s.db.QueryContext(ctx,
+		`SELECT id, distribution_id, student_id, rating, created_at
+		FROM thema_ratings WHERE distribution_id = ?`,
+		distributionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var ratings []*ThemaRating
+	for rows.Next() {
+		var r ThemaRating
+		if err := rows.Scan(&r.ID, &r.DistributionID, &r.StudentID, &r.Rating, &r.CreatedAt); err != nil {
+			return nil, err
+		}
+		ratings = append(ratings, &r)
+	}
+	return ratings, rows.Err()
+}
+
+// newID generates a new UUID string.
+func newID() string {
+	b := make([]byte, 16)
+	_, _ = cryptoRandRead(b)
+	return fmt.Sprintf("%x-%x-%x-%x-%x", b[0:4], b[4:6], b[6:8], b[8:10], b[10:])
+}
+
+// cryptoRandRead is a var for testing.
+var cryptoRandRead = cryptoRandReadImpl
+
+func cryptoRandReadImpl(b []byte) (int, error) {
+	return rand.Read(b)
 }

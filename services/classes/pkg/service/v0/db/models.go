@@ -17,6 +17,7 @@ type ClassDistribution struct {
 	SourceResourceID string    `json:"source_resource_id"`
 	InstructorID     string    `json:"instructor_id"`
 	Title            string    `json:"title"`
+	Type             string    `json:"type"` // "assignment" or "learn"
 	CreatedAt        time.Time `json:"created_at"`
 }
 
@@ -38,6 +39,7 @@ type StudentShare struct {
 type Assignment struct {
 	ID                 string     `json:"id"`
 	Title              string     `json:"title"`
+	Type               string     `json:"type"` // "assignment" or "learn"
 	ShareLink          string     `json:"share_link"`
 	WebDAVLink         string     `json:"webdav_link"`
 	CreatedAt          time.Time  `json:"created_at"`
@@ -123,6 +125,48 @@ type StudentQuizDetail struct {
 	TotalScore  *float64          `json:"total_score,omitempty"`
 	Passed      *bool             `json:"passed,omitempty"`
 	Answers     map[string]bool   `json:"answers"` // question_id -> correct
+}
+
+// ThemaTaskResult represents a student's completion status for a single task in a thema.
+// Two-stage: student marks as completed, teacher optionally confirms.
+type ThemaTaskResult struct {
+	ID             string     `json:"id"`
+	DistributionID string     `json:"distribution_id"`
+	StudentID      string     `json:"student_id"`
+	TaskFilename   string     `json:"task_filename"`
+	IsCompleted    bool       `json:"is_completed"`
+	CompletedAt    *time.Time `json:"completed_at,omitempty"`
+	ConfirmedBy    string     `json:"confirmed_by,omitempty"` // teacher username who confirmed
+	ConfirmedAt    *time.Time `json:"confirmed_at,omitempty"`
+}
+
+// ThemaRating represents a student's thumbs up/down rating for a thema.
+type ThemaRating struct {
+	ID             string    `json:"id"`
+	DistributionID string    `json:"distribution_id"`
+	StudentID      string    `json:"student_id"`
+	Rating         int       `json:"rating"` // 1 = thumbs up, -1 = thumbs down
+	CreatedAt      time.Time `json:"created_at"`
+}
+
+// ThemaProgress represents a student's overall progress on a thema (for admin view).
+type ThemaProgress struct {
+	StudentID      string `json:"student_id"`
+	TotalTasks     int    `json:"total_tasks"`
+	CompletedTasks int    `json:"completed_tasks"`
+	Rating         *int   `json:"rating,omitempty"` // nil = not rated
+}
+
+// ThemaProgressMatrix is the admin overview for a thema distribution.
+type ThemaProgressMatrix struct {
+	DistributionID string          `json:"distribution_id"`
+	Title          string          `json:"title"`
+	TaskFilenames  []string        `json:"task_filenames"`
+	Students       []ThemaProgress `json:"students"`
+	// Per-student per-task completion: students[i].completions[taskFilenames[j]] = true/false
+	Completions    map[string]map[string]bool `json:"completions"` // studentID -> taskFilename -> done
+	RatingUp       int             `json:"rating_up"`
+	RatingDown     int             `json:"rating_down"`
 }
 
 // ScreencastRoom represents a screencast session for a distribution.
