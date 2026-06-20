@@ -354,7 +354,7 @@ func (s *SQLiteStore) GetStudentAssignments(ctx context.Context, studentID strin
 	// Show assignments that haven't expired or expired within the last 24 hours
 	cutoffTime := time.Now().Add(-24 * time.Hour)
 	rows, err := s.db.QueryContext(ctx,
-		`SELECT ss.id, cd.title, COALESCE(cd.type, 'assignment'), ss.share_link, COALESCE(ss.webdav_link, ''), ss.created_at, ss.expires_at, cd.instructor_id
+		`SELECT ss.id, cd.id, cd.title, COALESCE(cd.type, 'assignment'), ss.share_link, COALESCE(ss.webdav_link, ''), ss.created_at, ss.expires_at, cd.instructor_id
 		FROM student_shares ss
 		JOIN class_distributions cd ON ss.class_distribution_id = cd.id
 		WHERE ss.student_id = ? AND ss.expires_at > ?
@@ -369,7 +369,7 @@ func (s *SQLiteStore) GetStudentAssignments(ctx context.Context, studentID strin
 	for rows.Next() {
 		var a Assignment
 		var instructorID string
-		if err := rows.Scan(&a.ID, &a.Title, &a.Type, &a.ShareLink, &a.WebDAVLink, &a.CreatedAt, &a.ExpiresAt, &instructorID); err != nil {
+		if err := rows.Scan(&a.ID, &a.DistributionID, &a.Title, &a.Type, &a.ShareLink, &a.WebDAVLink, &a.CreatedAt, &a.ExpiresAt, &instructorID); err != nil {
 			return nil, err
 		}
 		a.InstructorName = instructorID // Could be resolved to actual name

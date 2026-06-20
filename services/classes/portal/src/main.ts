@@ -8,6 +8,7 @@ import AdminLogin from './views/AdminLogin.vue'
 import AdminDashboard from './views/AdminDashboard.vue'
 import ScreencastViewer from './views/ScreencastViewer.vue'
 import ScreencastCaster from './views/ScreencastCaster.vue'
+import ThemaView from './views/ThemaView.vue'
 import { useAuthStore } from './stores/auth'
 import { useAdminStore } from './stores/admin'
 
@@ -15,6 +16,7 @@ const routes = [
   { path: '/portal/', redirect: '/portal/login' },
   { path: '/portal/login', component: Login },
   { path: '/portal/dashboard', component: Dashboard, meta: { requiresAuth: true } },
+  { path: '/portal/thema/:distributionId', component: ThemaView, meta: { requiresAuth: true } },
   // Screencast viewer (no auth required, uses room code)
   { path: '/portal/screencast/:roomCode', component: ScreencastViewer },
   // Screencast caster (for teachers)

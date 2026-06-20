@@ -49,7 +49,9 @@ interface QuizInfo {
 
 interface Assignment {
   id: string
+  distribution_id: string
   title: string
+  type?: string
   share_link: string
   webdav_link?: string
   created_at: string

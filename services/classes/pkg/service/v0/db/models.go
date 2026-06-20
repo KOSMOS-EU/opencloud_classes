@@ -38,6 +38,7 @@ type StudentShare struct {
 // Assignment represents an assignment as seen by a student.
 type Assignment struct {
 	ID                 string     `json:"id"`
+	DistributionID     string     `json:"distribution_id"`
 	Title              string     `json:"title"`
 	Type               string     `json:"type"` // "assignment" or "learn"
 	ShareLink          string     `json:"share_link"`
