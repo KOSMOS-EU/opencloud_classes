@@ -1,10 +1,23 @@
 <template>
   <div class="share-with-class-modal">
+    <!-- Class Selection (from .classes/) -->
+    <div v-if="preview.availableClasses && preview.availableClasses.length > 0" class="preview-section">
+      <div class="form-group">
+        <label for="classSelect">Klasse auswählen</label>
+        <select id="classSelect" v-model="formState.selectedClass" @change="$emit('class-changed', formState.selectedClass)">
+          <option value="" disabled>-- Klasse wählen --</option>
+          <option v-for="cls in preview.availableClasses" :key="cls" :value="cls">
+            {{ cls.replace('.md', '') }}
+          </option>
+        </select>
+      </div>
+    </div>
+
     <!-- Preview Info -->
-    <div class="preview-section">
-      <div class="info-row">
+    <div v-if="preview.studentCount > 0" class="preview-section">
+      <div v-if="preview.classFile" class="info-row">
         <span class="label">Klassenliste:</span>
-        <span class="value">{{ preview.classFile }}</span>
+        <span class="value">{{ preview.classFile.replace('.md', '') }}</span>
       </div>
       <div class="info-row">
         <span class="label">Schüler:</span>
@@ -99,6 +112,17 @@
         <label class="checkbox-label">
           <input
             type="checkbox"
+            v-model="formState.readOnly"
+          />
+          <span>Nur bereitstellen</span>
+        </label>
+        <span class="checkbox-hint">Schüler erhalten Nur-Lese-Zugriff auf das Original (keine Kopie)</span>
+      </div>
+
+      <div class="form-group checkbox-group">
+        <label class="checkbox-label">
+          <input
+            type="checkbox"
             v-model="formState.enableScreencast"
           />
           <span>Bildschirmübertragung aktivieren</span>
@@ -138,6 +162,8 @@ interface QuizInfo {
 
 interface PreviewResponse {
   classFile: string
+  classFromSpace?: boolean
+  availableClasses?: string[]
   students: string[]
   studentCount: number
   suggestedTaskName: string
@@ -146,6 +172,8 @@ interface PreviewResponse {
 
 interface FormState {
   taskName: string
+  selectedClass: string
+  readOnly: boolean
   expirationHours: number
   enableScreencast: boolean
 }

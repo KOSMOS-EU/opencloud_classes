@@ -43,6 +43,7 @@ interface QuizInfo {
 interface PreviewResponse {
   classFile: string
   classFromSpace?: boolean
+  availableClasses?: string[]
   students: string[]
   studentCount: number
   suggestedTaskName: string
@@ -91,15 +92,19 @@ export default defineWebApplication({
       return response.json()
     }
 
-    const fetchPreview = async (storageId: string, resourcePath: string): Promise<PreviewResponse> => {
-      return classesApiFetch('/preview', { storage_id: storageId, resource_path: resourcePath })
+    const fetchPreview = async (storageId: string, resourcePath: string, classFile?: string): Promise<PreviewResponse> => {
+      const body: any = { storage_id: storageId, resource_path: resourcePath }
+      if (classFile) body.class_file = classFile
+      return classesApiFetch('/preview', body)
     }
 
-    const createShares = async (storageId: string, resourcePath: string, title: string, expirationHours: number, quizzes?: QuizInfo[], enableScreencast?: boolean) => {
+    const createShares = async (storageId: string, resourcePath: string, title: string, expirationHours: number, classFile?: string, readOnly?: boolean, quizzes?: QuizInfo[], enableScreencast?: boolean) => {
       return classesApiFetch('/share', {
         storage_id: storageId,
         resource_path: resourcePath,
         title,
+        class_file: classFile || '',
+        readonly: readOnly !== undefined ? readOnly : true,
         expiration_hours: expirationHours,
         quizzes: quizzes || [],
         enable_screencast: enableScreencast || false
@@ -121,26 +126,39 @@ export default defineWebApplication({
       const resourcePath = resource.path
 
       try {
-        const preview = await fetchPreview(storageId, resourcePath)
+        let preview = await fetchPreview(storageId, resourcePath)
 
         // Shared state that the modal component will update
         const formState = reactive({
           taskName: preview.suggestedTaskName,
+          selectedClass: preview.classFile || '',
+          readOnly: true,
           expirationHours: 72,
           enableScreencast: false
         })
+
+        // Re-fetch preview when class selection changes
+        const onClassChanged = async (classFile: string) => {
+          try {
+            preview = await fetchPreview(storageId, resourcePath, classFile)
+            formState.taskName = preview.suggestedTaskName
+          } catch (e: any) {
+            showErrorMessage({ title: 'Fehler', desc: e.message, errors: [e] })
+          }
+        }
 
         dispatchModal({
           title: 'Verteile an Klasse',
           customComponent: ShareWithClassModal,
           customComponentAttrs: () => ({
             preview,
-            formState
+            formState,
+            'onClass-changed': onClassChanged
           }),
           confirmText: 'Verteilen',
           onConfirm: async () => {
             try {
-              const result = await createShares(storageId, resourcePath, formState.taskName, formState.expirationHours, preview.quizzes, formState.enableScreencast)
+              const result = await createShares(storageId, resourcePath, formState.taskName, formState.expirationHours, formState.selectedClass, formState.readOnly, preview.quizzes, formState.enableScreencast)
               let desc = `${result.studentCount} Schüler können jetzt auf ihre Ordner zugreifen`
               if (preview.quizzes && preview.quizzes.length > 0) {
                 desc += ` (${preview.quizzes.length} Quiz${preview.quizzes.length > 1 ? 'zes' : ''} verknüpft)`

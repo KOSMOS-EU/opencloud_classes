@@ -27,12 +27,14 @@ import (
 type PreviewRequest struct {
 	StorageID    string `json:"storage_id"`
 	ResourcePath string `json:"resource_path"`
+	ClassFile    string `json:"class_file,omitempty"` // Selected class from .classes/ (optional, triggers student list load)
 }
 
 // PreviewResponse contains the preview information for a class distribution.
 type PreviewResponse struct {
 	ClassFile         string      `json:"classFile"`
 	ClassFromSpace    bool        `json:"classFromSpace"`    // true if class file comes from .classes/ in space root
+	AvailableClasses  []string    `json:"availableClasses"`  // All .md files in .classes/ for selectbox
 	Students          []string    `json:"students"`
 	StudentCount      int         `json:"studentCount"`
 	SuggestedTaskName string      `json:"suggestedTaskName"`
@@ -43,11 +45,13 @@ type PreviewResponse struct {
 type ShareWithClassRequest struct {
 	StorageID        string      `json:"storage_id"`
 	ResourceID       string      `json:"resource_id"`
-	ResourcePath     string      `json:"resource_path"` // Alternative: direct path to folder
+	ResourcePath     string      `json:"resource_path"`                // Alternative: direct path to folder
+	ClassFile        string      `json:"class_file,omitempty"`         // Selected class file from .classes/
+	ReadOnly         *bool       `json:"readonly,omitempty"`           // true = read-only share on original (default), false = duplicate
 	ExpirationHours  int         `json:"expiration_hours,omitempty"`
 	Title            string      `json:"title,omitempty"`
-	Quizzes          []QuizInput `json:"quizzes,omitempty"` // Quiz files detected by deployer
-	EnableScreencast bool        `json:"enable_screencast,omitempty"` // Enable screen sharing for this distribution
+	Quizzes          []QuizInput `json:"quizzes,omitempty"`            // Quiz files detected by deployer
+	EnableScreencast bool        `json:"enable_screencast,omitempty"`  // Enable screen sharing for this distribution
 }
 
 // QuizInput represents a quiz file detected by the deployer.
@@ -93,6 +97,8 @@ type StudentShareInfo struct {
 }
 
 // Preview returns class file information and student list for the dialog.
+// If no class_file is specified, returns available classes from .classes/ for selectbox.
+// If class_file is specified, loads students from that class.
 func (s *classesService) Preview(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 
@@ -110,56 +116,81 @@ func (s *classesService) Preview(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Create storage reference
 	ref := reva.StorageRef{StorageID: req.StorageID, Path: req.ResourcePath}
 
-	// Scan folder ONCE - find class file, quiz files, and renderer files
-	scanResult, err := reva.ScanFolder(ctx, s.storage, ref)
-	if err != nil {
-		s.logger.Error().Err(err).Str("path", req.ResourcePath).Str("storageId", req.StorageID).Msg("failed to scan folder")
-		render.Status(r, http.StatusBadRequest)
-		render.JSON(w, r, map[string]string{"error": err.Error()})
-		return
+	// Always list available classes from .classes/ in space root
+	availableClasses, _ := reva.FindSpaceClassFiles(ctx, s.storage, req.StorageID)
+
+	// Determine which class file to use
+	var classFile, classFilePath string
+	var classFromSpace bool
+
+	if req.ClassFile != "" {
+		// User selected a class from .classes/
+		classFile = req.ClassFile
+		classFilePath = filepath.Join("/.classes", req.ClassFile)
+		classFromSpace = true
+	} else {
+		// Legacy: scan folder for .class file, fallback to first .classes/*.md
+		scanResult, err := reva.ScanFolder(ctx, s.storage, ref)
+		if err != nil {
+			// No class file anywhere — return available classes list (user must select)
+			if len(availableClasses) > 0 {
+				render.Status(r, http.StatusOK)
+				render.JSON(w, r, PreviewResponse{
+					AvailableClasses:  availableClasses,
+					SuggestedTaskName: filepath.Base(req.ResourcePath),
+				})
+				return
+			}
+			s.logger.Error().Err(err).Str("path", req.ResourcePath).Msg("no class files found")
+			render.Status(r, http.StatusBadRequest)
+			render.JSON(w, r, map[string]string{"error": err.Error()})
+			return
+		}
+		classFile = scanResult.ClassFile
+		classFilePath = scanResult.ClassFilePath
+		classFromSpace = scanResult.ClassFromSpace
 	}
 
 	s.logger.Info().
-		Str("classFile", scanResult.ClassFile).
-		Bool("fromSpace", scanResult.ClassFromSpace).
-		Int("quizCount", len(scanResult.QuizFiles)).
-		Int("rendererCount", len(scanResult.RendererFiles)).
-		Msg("folder scan complete")
+		Str("classFile", classFile).
+		Bool("fromSpace", classFromSpace).
+		Int("availableClasses", len(availableClasses)).
+		Msg("preview: class file resolved")
 
-	// Read and parse class file (ClassFilePath already has the correct path,
-	// whether from the folder itself or from .classes/ in space root)
-	classFileRef := reva.StorageRef{StorageID: req.StorageID, Path: scanResult.ClassFilePath}
+	// Read and parse selected class file
+	classFileRef := reva.StorageRef{StorageID: req.StorageID, Path: classFilePath}
 	content, err := s.storage.ReadFile(ctx, classFileRef)
 	if err != nil {
-		s.logger.Error().Err(err).Str("path", classFileRef.Path).Msg("failed to read class file")
+		s.logger.Error().Err(err).Str("path", classFilePath).Msg("failed to read class file")
 		render.Status(r, http.StatusBadRequest)
-		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to read %s: %v", scanResult.ClassFile, err)})
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to read %s: %v", classFile, err)})
 		return
 	}
 
 	students, err := reva.ParseClassFile(content)
 	if err != nil {
-		s.logger.Error().Err(err).Str("path", classFileRef.Path).Msg("failed to parse class file")
 		render.Status(r, http.StatusBadRequest)
-		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to parse %s: %v", scanResult.ClassFile, err)})
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to parse %s: %v", classFile, err)})
 		return
 	}
 
-	// Suggest task name from folder name
-	suggestedTaskName := filepath.Base(req.ResourcePath)
-
-	// Parse quiz files (already found in scanResult)
-	quizzes := s.parseQuizFiles(ctx, ref, scanResult.QuizFiles)
+	// Scan for quiz files in the resource folder
+	scanResult, _ := reva.ScanFolder(ctx, s.storage, ref)
+	var quizFiles []string
+	if scanResult != nil {
+		quizFiles = scanResult.QuizFiles
+	}
+	quizzes := s.parseQuizFiles(ctx, ref, quizFiles)
 
 	response := PreviewResponse{
-		ClassFile:         scanResult.ClassFile,
-		ClassFromSpace:    scanResult.ClassFromSpace,
+		ClassFile:         classFile,
+		ClassFromSpace:    classFromSpace,
+		AvailableClasses:  availableClasses,
 		Students:          students,
 		StudentCount:      len(students),
-		SuggestedTaskName: suggestedTaskName,
+		SuggestedTaskName: filepath.Base(req.ResourcePath),
 		Quizzes:           quizzes,
 	}
 
@@ -295,30 +326,46 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 		return
 	}
 
+	// Determine readonly mode (default: true)
+	readOnly := true
+	if req.ReadOnly != nil {
+		readOnly = *req.ReadOnly
+	}
+
 	// Create storage reference
 	ref := reva.StorageRef{StorageID: req.StorageID, Path: resourcePath}
 
-	// Scan folder for class file (with fallback to .classes/ in space root)
-	scanResult, err := reva.ScanFolder(ctx, s.storage, ref)
-	if err != nil {
-		s.logger.Error().Err(err).Str("path", resourcePath).Str("storageId", req.StorageID).Msg("failed to scan folder")
-		render.Status(r, http.StatusBadRequest)
-		render.JSON(w, r, map[string]string{"error": err.Error()})
-		return
+	// Resolve class file
+	var classFile, classFilePath string
+	if req.ClassFile != "" {
+		// User selected a class from .classes/
+		classFile = req.ClassFile
+		classFilePath = filepath.Join("/.classes", req.ClassFile)
+	} else {
+		// Legacy: scan folder for .class file
+		scanResult, err := reva.ScanFolder(ctx, s.storage, ref)
+		if err != nil {
+			s.logger.Error().Err(err).Str("path", resourcePath).Msg("failed to find class file")
+			render.Status(r, http.StatusBadRequest)
+			render.JSON(w, r, map[string]string{"error": err.Error()})
+			return
+		}
+		classFile = scanResult.ClassFile
+		classFilePath = scanResult.ClassFilePath
 	}
 
 	s.logger.Info().
-		Str("classFile", scanResult.ClassFile).
-		Bool("fromSpace", scanResult.ClassFromSpace).
-		Msg("class file found for sharing")
+		Str("classFile", classFile).
+		Bool("readonly", readOnly).
+		Msg("sharing with class")
 
 	// Read and parse class file
-	classFileRef := reva.StorageRef{StorageID: req.StorageID, Path: scanResult.ClassFilePath}
+	classFileRef := reva.StorageRef{StorageID: req.StorageID, Path: classFilePath}
 	content, err := s.storage.ReadFile(ctx, classFileRef)
 	if err != nil {
 		s.logger.Error().Err(err).Str("path", classFileRef.Path).Msg("failed to read class file")
 		render.Status(r, http.StatusBadRequest)
-		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to read %s: %v", scanResult.ClassFile, err)})
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to read %s: %v", classFile, err)})
 		return
 	}
 
@@ -326,7 +373,7 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 	if err != nil {
 		s.logger.Error().Err(err).Str("path", classFileRef.Path).Msg("failed to parse class file")
 		render.Status(r, http.StatusBadRequest)
-		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to parse %s: %v", scanResult.ClassFile, err)})
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to parse %s: %v", classFile, err)})
 		return
 	}
 
@@ -392,33 +439,81 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 		}
 	}
 
-	// Create "class" subfolder for student folders
-	classRef := reva.StorageRef{
-		StorageID: req.StorageID,
-		Path:      filepath.Join(resourcePath, "class"),
-	}
-	if err := s.storage.CreateDir(ctx, classRef); err != nil {
-		s.logger.Warn().Err(err).Str("path", classRef.Path).Msg("failed to create class folder (may already exist)")
-	}
-
 	// Process each student
 	var shares []*StudentShareInfo
 	var sharesFileContent strings.Builder
 	sharesFileContent.WriteString(fmt.Sprintf("# Shares für: %s\n", title))
+	sharesFileContent.WriteString(fmt.Sprintf("# Modus: %s\n", map[bool]string{true: "Nur bereitstellen (read-only)", false: "Duplizieren (schreibbar)"}[readOnly]))
 	sharesFileContent.WriteString(fmt.Sprintf("# Erstellt: %s\n", time.Now().Format("2006-01-02 15:04:05")))
 	sharesFileContent.WriteString(fmt.Sprintf("# Gültig bis: %s\n\n", expiresAt.Format("2006-01-02 15:04:05")))
 
-	for _, studentID := range students {
-		share, err := s.createStudentShare(ctx, ref, classRef, studentID, classID, expiresAt)
+	if readOnly {
+		// Read-only mode: create a single public share on the original folder
+		// and give each student the same read-only link
+		password := generatePassword(12)
+		shareInfo, err := s.storage.CreatePublicShare(ctx, ref, expiresAt, password)
 		if err != nil {
-			s.logger.Error().Err(err).Str("student", studentID).Msg("failed to create share for student")
-			continue
+			s.logger.Error().Err(err).Str("path", resourcePath).Msg("failed to create read-only share")
+			render.Status(r, http.StatusInternalServerError)
+			render.JSON(w, r, map[string]string{"error": "failed to create share"})
+			return
 		}
 
-		shares = append(shares, share)
+		for _, studentID := range students {
+			// Create student if not exists
+			student, _ := s.store.GetStudent(ctx, studentID)
+			if student == nil {
+				s.store.CreateStudent(ctx, studentID, "")
+			}
 
-		// Add to SHARES.md content (include password and WebDAV link)
-		sharesFileContent.WriteString(fmt.Sprintf("%s:\n  Web: %s\n  WebDAV: %s\n  Passwort: %s\n\n", studentID, share.ShareLink, share.WebDAVLink, share.Password))
+			share := &StudentShareInfo{
+				StudentID:  studentID,
+				ShareLink:  shareInfo.URL,
+				WebDAVLink: shareInfo.WebDAVURL,
+				Password:   password,
+				FolderPath: resourcePath,
+				ExpiresAt:  expiresAt.Unix(),
+			}
+			shares = append(shares, share)
+
+			// Save to DB
+			dbShare := &db.StudentShare{
+				ID:                  uuid.New().String(),
+				ClassDistributionID: classID,
+				StudentID:           studentID,
+				ShareToken:          shareInfo.Token,
+				ShareLink:           shareInfo.URL,
+				WebDAVLink:          shareInfo.WebDAVURL,
+				Password:            password,
+				FolderPath:          resourcePath,
+				ExpiresAt:           expiresAt,
+				CreatedAt:           time.Now(),
+			}
+			if err := s.store.SaveShare(ctx, dbShare); err != nil {
+				s.logger.Error().Err(err).Str("student", studentID).Msg("failed to save share")
+			}
+
+			sharesFileContent.WriteString(fmt.Sprintf("%s:\n  Web: %s\n  Passwort: %s\n\n", studentID, shareInfo.URL, password))
+		}
+	} else {
+		// Duplicate mode: create individual writable copies for each student
+		classRef := reva.StorageRef{
+			StorageID: req.StorageID,
+			Path:      filepath.Join(resourcePath, "class"),
+		}
+		if err := s.storage.CreateDir(ctx, classRef); err != nil {
+			s.logger.Warn().Err(err).Str("path", classRef.Path).Msg("failed to create class folder (may already exist)")
+		}
+
+		for _, studentID := range students {
+			share, err := s.createStudentShare(ctx, ref, classRef, studentID, classID, expiresAt)
+			if err != nil {
+				s.logger.Error().Err(err).Str("student", studentID).Msg("failed to create share for student")
+				continue
+			}
+			shares = append(shares, share)
+			sharesFileContent.WriteString(fmt.Sprintf("%s:\n  Web: %s\n  WebDAV: %s\n  Passwort: %s\n\n", studentID, share.ShareLink, share.WebDAVLink, share.Password))
+		}
 	}
 
 	// Add progress URL to SHARES.md
