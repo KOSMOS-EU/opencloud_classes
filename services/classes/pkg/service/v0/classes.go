@@ -552,6 +552,7 @@ func (s *classesService) ShareWithClass(w http.ResponseWriter, r *http.Request) 
 type ShareThemaRequest struct {
 	StorageID       string `json:"storage_id"`
 	ResourcePath    string `json:"resource_path"`
+	ClassFile       string `json:"class_file,omitempty"` // Selected class file from .classes/
 	Title           string `json:"title,omitempty"`
 	ExpirationHours int    `json:"expiration_hours,omitempty"`
 }
@@ -584,29 +585,37 @@ func (s *classesService) ShareThema(w http.ResponseWriter, r *http.Request) {
 
 	ref := reva.StorageRef{StorageID: req.StorageID, Path: req.ResourcePath}
 
-	// Scan folder for class file (with fallback to .classes/ in space root)
-	scanResult, err := reva.ScanFolder(ctx, s.storage, ref)
-	if err != nil {
-		s.logger.Error().Err(err).Str("path", req.ResourcePath).Msg("failed to scan folder for thema")
-		render.Status(r, http.StatusBadRequest)
-		render.JSON(w, r, map[string]string{"error": err.Error()})
-		return
+	// Resolve class file
+	var classFile, classFilePath string
+	if req.ClassFile != "" {
+		classFile = req.ClassFile
+		classFilePath = filepath.Join("/.classes", req.ClassFile)
+	} else {
+		scanResult, err := reva.ScanFolder(ctx, s.storage, ref)
+		if err != nil {
+			s.logger.Error().Err(err).Str("path", req.ResourcePath).Msg("failed to find class file for thema")
+			render.Status(r, http.StatusBadRequest)
+			render.JSON(w, r, map[string]string{"error": err.Error()})
+			return
+		}
+		classFile = scanResult.ClassFile
+		classFilePath = scanResult.ClassFilePath
 	}
 
 	// Read and parse class file
-	classFileRef := reva.StorageRef{StorageID: req.StorageID, Path: scanResult.ClassFilePath}
+	classFileRef := reva.StorageRef{StorageID: req.StorageID, Path: classFilePath}
 	content, err := s.storage.ReadFile(ctx, classFileRef)
 	if err != nil {
-		s.logger.Error().Err(err).Str("path", classFileRef.Path).Msg("failed to read class file")
+		s.logger.Error().Err(err).Str("path", classFilePath).Msg("failed to read class file")
 		render.Status(r, http.StatusBadRequest)
-		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to read %s: %v", scanResult.ClassFile, err)})
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to read %s: %v", classFile, err)})
 		return
 	}
 
 	students, err := reva.ParseClassFile(content)
 	if err != nil {
 		render.Status(r, http.StatusBadRequest)
-		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to parse %s: %v", scanResult.ClassFile, err)})
+		render.JSON(w, r, map[string]string{"error": fmt.Sprintf("failed to parse %s: %v", classFile, err)})
 		return
 	}
 

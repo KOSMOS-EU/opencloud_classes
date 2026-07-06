@@ -32,9 +32,9 @@
     <div class="card-footer">
       <div class="link-buttons">
         <template v-if="isLearn">
-          <router-link :to="`/portal/thema/${assignment.distribution_id}`" class="open-btn thema-btn">
-            Thema öffnen
-          </router-link>
+          <a :href="assignment.share_link" class="open-btn thema-btn">
+            📖 Lernthema öffnen
+          </a>
         </template>
         <template v-else>
           <a :href="assignment.share_link" target="_blank" class="open-btn web-btn">

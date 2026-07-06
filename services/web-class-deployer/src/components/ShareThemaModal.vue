@@ -1,16 +1,29 @@
 <template>
   <div class="share-thema-modal">
-    <div class="preview-section">
-      <div class="info-row">
-        <span class="label">Thema:</span>
-        <span class="value">{{ formState.taskName }}</span>
+    <!-- Class Selection (from .classes/) -->
+    <div v-if="preview.availableClasses && preview.availableClasses.length > 0" class="preview-section">
+      <div class="form-group">
+        <label for="classSelect">Klasse auswählen</label>
+        <select id="classSelect" v-model="formState.selectedClass" @change="$emit('class-changed', formState.selectedClass)">
+          <option value="" disabled>-- Klasse wählen --</option>
+          <option v-for="cls in preview.availableClasses" :key="cls" :value="cls">
+            {{ cls.replace('.md', '') }}
+          </option>
+        </select>
       </div>
-      <div class="info-row">
+    </div>
+
+    <!-- Thema Info -->
+    <div class="thema-header">
+      <span class="thema-icon">📖</span>
+      <span class="thema-label">Lernthema: <strong>{{ formState.taskName }}</strong></span>
+    </div>
+
+    <!-- Preview Info (after class selected) -->
+    <div v-if="preview.studentCount > 0" class="preview-section">
+      <div v-if="preview.classFile" class="info-row">
         <span class="label">Klassenliste:</span>
-        <span class="value">
-          {{ preview.classFile }}
-          <span v-if="preview.classFromSpace" class="badge">aus Space</span>
-        </span>
+        <span class="value">{{ preview.classFile.replace('.md', '') }}</span>
       </div>
       <div class="info-row">
         <span class="label">Schüler:</span>
@@ -27,11 +40,9 @@
     </div>
 
     <div class="share-info">
-      <div class="info-icon">📖</div>
       <div class="info-text">
-        Das Thema wird im <strong>Schüler-Portal</strong> angezeigt.
-        Der classes-Dienst liest und rendert die Inhalte direkt aus dem Space.
-        Keine Kopie, kein externer Link.
+        Das Lernthema wird im Schüler-Portal als Nur-Lese-Inhalt angezeigt.
+        Es wird nichts kopiert — der classes-Dienst rendert die Inhalte direkt aus dem Space.
       </div>
     </div>
 
@@ -63,6 +74,7 @@ import { defineComponent, ref, PropType } from 'vue'
 interface PreviewResponse {
   classFile: string
   classFromSpace?: boolean
+  availableClasses?: string[]
   students: string[]
   studentCount: number
   suggestedTaskName: string
@@ -70,6 +82,7 @@ interface PreviewResponse {
 
 interface FormState {
   taskName: string
+  selectedClass: string
   expirationHours: number
 }
 
@@ -85,6 +98,7 @@ export default defineComponent({
       required: true
     }
   },
+  emits: ['class-changed'],
   setup() {
     const showStudents = ref(false)
     return { showStudents }
@@ -95,6 +109,26 @@ export default defineComponent({
 <style scoped>
 .share-thema-modal {
   padding: 8px 0;
+}
+
+.thema-header {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px;
+  margin-bottom: 16px;
+  border-radius: 8px;
+  border: 1px solid currentColor;
+  font-size: 15px;
+}
+
+.thema-icon {
+  font-size: 24px;
+  flex-shrink: 0;
+}
+
+.thema-label strong {
+  font-weight: 600;
 }
 
 .preview-section {
@@ -122,15 +156,6 @@ export default defineComponent({
 
 .value {
   font-weight: 600;
-}
-
-.badge {
-  font-size: 11px;
-  font-weight: 400;
-  padding: 2px 8px;
-  border-radius: 10px;
-  border: 1px solid currentColor;
-  opacity: 0.7;
 }
 
 .toggle-list-btn {
@@ -165,22 +190,11 @@ export default defineComponent({
 }
 
 .share-info {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-  padding: 12px;
+  padding: 10px 12px;
   margin-bottom: 16px;
   border-radius: 8px;
   border: 1px solid currentColor;
-  opacity: 0.85;
-}
-
-.info-icon {
-  font-size: 24px;
-  flex-shrink: 0;
-}
-
-.info-text {
+  opacity: 0.75;
   font-size: 13px;
   line-height: 1.5;
 }

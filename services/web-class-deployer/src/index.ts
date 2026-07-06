@@ -111,11 +111,12 @@ export default defineWebApplication({
       })
     }
 
-    const shareThema = async (storageId: string, resourcePath: string, title: string, expirationHours: number) => {
+    const shareThema = async (storageId: string, resourcePath: string, title: string, expirationHours: number, classFile?: string) => {
       return classesApiFetch('/share-thema', {
         storage_id: storageId,
         resource_path: resourcePath,
         title,
+        class_file: classFile || '',
         expiration_hours: expirationHours
       })
     }
@@ -207,26 +208,47 @@ export default defineWebApplication({
       const resourcePath = resource.path
 
       try {
-        const preview = await fetchPreview(storageId, resourcePath)
+        const initialPreview = await fetchPreview(storageId, resourcePath)
+
+        const preview = reactive({
+          classFile: initialPreview.classFile || '',
+          classFromSpace: initialPreview.classFromSpace || false,
+          availableClasses: initialPreview.availableClasses || [],
+          students: initialPreview.students || [],
+          studentCount: initialPreview.studentCount || 0,
+          suggestedTaskName: initialPreview.suggestedTaskName || '',
+        })
 
         const formState = reactive({
           taskName: preview.suggestedTaskName,
-          expirationHours: 720 // 1 month default for learn topics
+          selectedClass: preview.classFile || '',
+          expirationHours: 720
         })
 
+        const onClassChanged = async (classFile: string) => {
+          try {
+            const updated = await fetchPreview(storageId, resourcePath, classFile)
+            Object.assign(preview, updated)
+            formState.taskName = updated.suggestedTaskName
+          } catch (e: any) {
+            showErrorMessage({ title: 'Fehler', desc: e.message, errors: [e] })
+          }
+        }
+
         dispatchModal({
-          title: 'Thema verteilen',
+          title: 'Lernthema verteilen',
           customComponent: ShareThemaModal,
           customComponentAttrs: () => ({
             preview,
-            formState
+            formState,
+            'onClass-changed': onClassChanged
           }),
           confirmText: 'Verteilen',
           onConfirm: async () => {
             try {
-              const result = await shareThema(storageId, resourcePath, formState.taskName, formState.expirationHours)
+              const result = await shareThema(storageId, resourcePath, formState.taskName, formState.expirationHours, formState.selectedClass)
               showMessage({
-                title: 'Thema verteilt',
+                title: 'Lernthema verteilt',
                 desc: `${result.studentCount} Schüler sehen "${formState.taskName}" jetzt in ihrem Portal`
               })
             } catch (error: any) {
@@ -241,7 +263,7 @@ export default defineWebApplication({
         })
       } catch (error: any) {
         showErrorMessage({
-          title: 'Kann Thema nicht verteilen',
+          title: 'Kann Lernthema nicht verteilen',
           desc: error.message || String(error),
           errors: [error]
         })
