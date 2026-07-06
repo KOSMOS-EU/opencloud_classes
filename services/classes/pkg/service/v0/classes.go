@@ -130,19 +130,18 @@ func (s *classesService) Preview(w http.ResponseWriter, r *http.Request) {
 		classFile = req.ClassFile
 		classFilePath = filepath.Join("/.classes", req.ClassFile)
 		classFromSpace = true
+	} else if len(availableClasses) > 0 {
+		// .classes/ exists with entries — return list for user to select (no auto-pick)
+		render.Status(r, http.StatusOK)
+		render.JSON(w, r, PreviewResponse{
+			AvailableClasses:  availableClasses,
+			SuggestedTaskName: filepath.Base(req.ResourcePath),
+		})
+		return
 	} else {
-		// Legacy: scan folder for .class file, fallback to first .classes/*.md
+		// No .classes/ — legacy: scan folder for local .class file
 		scanResult, err := reva.ScanFolder(ctx, s.storage, ref)
 		if err != nil {
-			// No class file anywhere — return available classes list (user must select)
-			if len(availableClasses) > 0 {
-				render.Status(r, http.StatusOK)
-				render.JSON(w, r, PreviewResponse{
-					AvailableClasses:  availableClasses,
-					SuggestedTaskName: filepath.Base(req.ResourcePath),
-				})
-				return
-			}
 			s.logger.Error().Err(err).Str("path", req.ResourcePath).Msg("no class files found")
 			render.Status(r, http.StatusBadRequest)
 			render.JSON(w, r, map[string]string{"error": err.Error()})

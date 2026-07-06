@@ -126,9 +126,19 @@ export default defineWebApplication({
       const resourcePath = resource.path
 
       try {
-        let preview = await fetchPreview(storageId, resourcePath)
+        const initialPreview = await fetchPreview(storageId, resourcePath)
 
-        // Shared state that the modal component will update
+        // Reactive preview that updates when class selection changes
+        const preview = reactive({
+          classFile: initialPreview.classFile || '',
+          classFromSpace: initialPreview.classFromSpace || false,
+          availableClasses: initialPreview.availableClasses || [],
+          students: initialPreview.students || [],
+          studentCount: initialPreview.studentCount || 0,
+          suggestedTaskName: initialPreview.suggestedTaskName || '',
+          quizzes: initialPreview.quizzes || []
+        })
+
         const formState = reactive({
           taskName: preview.suggestedTaskName,
           selectedClass: preview.classFile || '',
@@ -140,8 +150,9 @@ export default defineWebApplication({
         // Re-fetch preview when class selection changes
         const onClassChanged = async (classFile: string) => {
           try {
-            preview = await fetchPreview(storageId, resourcePath, classFile)
-            formState.taskName = preview.suggestedTaskName
+            const updated = await fetchPreview(storageId, resourcePath, classFile)
+            Object.assign(preview, updated)
+            formState.taskName = updated.suggestedTaskName
           } catch (e: any) {
             showErrorMessage({ title: 'Fehler', desc: e.message, errors: [e] })
           }
