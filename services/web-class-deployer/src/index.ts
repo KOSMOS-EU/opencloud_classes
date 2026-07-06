@@ -10,7 +10,7 @@ import {
   useModals,
   useAuthStore
 } from '@opencloud-eu/web-pkg'
-import { computed, unref, ref, reactive } from 'vue'
+import { computed, reactive } from 'vue'
 import ShareWithClassModal from './components/ShareWithClassModal.vue'
 import ShareThemaModal from './components/ShareThemaModal.vue'
 
@@ -227,66 +227,50 @@ export default defineWebApplication({
       color: '#4CAF50'
     }
 
-    // Action for context menu - exactly like ucm-viewer
-    const shareWithClassAction = computed<FileAction>(() => {
-      return {
-        name: 'share-with-class',
-        icon: 'group',
-        category: 'share',
-        label: () => $gettext('Verteile an Klasse'),
-        handler: (args: FileActionOptions) => loadingService.addTask(() => handler(args)),
-        isVisible: ({ resources }) => {
-          if (resources.length !== 1) return false
-          const resource = resources[0]
-          return resource.isFolder === true
+    const ext = computed(() => [
+        {
+          id: 'com.github.opencloud-eu.classes.share-with-class',
+          type: 'action',
+          extensionPointIds: ['global.files.context-actions'],
+          action: {
+            name: 'share-with-class',
+            icon: 'group',
+            category: 'secondary',
+            label: () => $gettext('Verteile an Klasse'),
+            handler: (args: FileActionOptions) => loadingService.addTask(() => handler(args)),
+            isVisible: ({ resources }: FileActionOptions) => {
+              if (resources.length !== 1) return false
+              return resources[0].isFolder === true
+            },
+            componentType: 'button',
+            class: 'oc-files-actions-share-with-class'
+          }
         },
-        componentType: 'button',
-        class: 'oc-files-actions-share-with-class'
-      }
-    })
-
-    const actionExtension = computed<ActionExtension>(() => {
-      return {
-        id: 'com.github.opencloud-eu.classes.share-with-class',
-        type: 'action',
-        extensionPointIds: ['global.files.context-actions'],
-        action: unref(shareWithClassAction)
-      }
-    })
-
-    // Action for "Thema verteilen" — visible only on folders with oy.app metadata (leaf thema folders)
-    const shareThemaAction = computed<FileAction>(() => {
-      return {
-        name: 'share-thema',
-        icon: 'book-open',
-        category: 'share',
-        label: () => $gettext('Thema verteilen'),
-        handler: (args: FileActionOptions) => loadingService.addTask(() => themaHandler(args)),
-        isVisible: ({ resources }) => {
-          if (resources.length !== 1) return false
-          const resource = resources[0]
-          if (!resource.isFolder) return false
-          // Check for oy.app metadata — marks this as a leaf thema folder
-          const app = (resource as any).extraProps?.['oc:oy.app']
-          return !!app
-        },
-        componentType: 'button',
-        class: 'oc-files-actions-share-thema'
-      }
-    })
-
-    const themaActionExtension = computed<ActionExtension>(() => {
-      return {
-        id: 'com.github.opencloud-eu.classes.share-thema',
-        type: 'action',
-        extensionPointIds: ['global.files.context-actions'],
-        action: unref(shareThemaAction)
-      }
-    })
-
+        {
+          id: 'com.github.opencloud-eu.classes.share-thema',
+          type: 'action',
+          extensionPointIds: ['global.files.context-actions'],
+          action: {
+            name: 'share-thema',
+            icon: 'book-open',
+            category: 'secondary',
+            label: () => $gettext('Thema verteilen'),
+            handler: (args: FileActionOptions) => loadingService.addTask(() => themaHandler(args)),
+            isVisible: ({ resources }: FileActionOptions) => {
+              if (resources.length !== 1) return false
+              const resource = resources[0]
+              if (!resource.isFolder) return false
+              const app = (resource as any).extraProps?.['oc:oy.app']
+              return !!app
+            },
+            componentType: 'button',
+            class: 'oc-files-actions-share-thema'
+          }
+        }
+    ])
     return {
       appInfo,
-      extensions: computed(() => [unref(actionExtension), unref(themaActionExtension)])
+      extensions: ext
     }
   }
 })
