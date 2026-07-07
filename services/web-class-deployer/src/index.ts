@@ -311,8 +311,10 @@ export default defineWebApplication({
               if (resources.length !== 1) return false
               const resource = resources[0]
               if (!resource.isFolder) return false
+              // Visible on leaf folders (oy.ftype with isLeaf schema, or legacy oy.app)
+              const ftype = (resource as any).extraProps?.['oc:oy.ftype']
               const app = (resource as any).extraProps?.['oc:oy.app']
-              return !!app
+              return !!ftype || !!app
             },
             componentType: 'button',
             class: 'oc-files-actions-share-thema'
