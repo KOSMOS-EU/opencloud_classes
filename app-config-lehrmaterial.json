@@ -1,0 +1,22 @@
+{
+  "name": "Learning View",
+  "icon": "book-open",
+  "color": "#2E7D32",
+  "menu": [
+    {
+      "label": "Übersicht",
+      "icon": "home",
+      "path": "/"
+    },
+    {
+      "label": "Themen",
+      "icon": "folder",
+      "path": "/Themen"
+    },
+    {
+      "label": "Aufgaben",
+      "icon": "task",
+      "path": "/Aufgaben"
+    }
+  ]
+}

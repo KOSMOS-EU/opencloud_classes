@@ -1,0 +1,35 @@
+{
+  "label": "Lernplan",
+  "icon": "folder",
+  "leafStrict": true,
+  "children": {
+    "protected": [
+      "lernplan"
+    ],
+    "shielded": [
+      "lernplan",
+      "thema"
+    ],
+    "default": [
+      "lernplan",
+      "thema"
+    ]
+  },
+  "protectButtonVisible": true,
+  "fileReferencePattern": "{parentRef}.{seq:02}",
+  "metadata": {
+    "oy.fileReference": {
+      "label": "Nummer",
+      "type": "string",
+      "auto": true
+    },
+    "oy.color": {
+      "label": "Farbe",
+      "type": "string"
+    },
+    "oy.note": {
+      "label": "Beschreibung",
+      "type": "string"
+    }
+  }
+}
