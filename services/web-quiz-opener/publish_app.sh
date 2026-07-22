@@ -29,11 +29,13 @@ APPS_PATH="/var/lib/opencloud/web/assets/apps"
 
 DO_BUILD=1
 LOCAL_ONLY=0
+NUHOST_TARGET=""
 
 while [ $# -gt 0 ]; do
     case "$1" in
         --no-build)   DO_BUILD=0; shift ;;
         --local|-l)   LOCAL_ONLY=1; shift ;;
+        --nuhost)     NUHOST_TARGET="$2"; shift 2 ;;
         --help|-h)    echo "Usage: $0 [--no-build] [--local]"; exit 0 ;;
         *)            echo "Unknown: $1"; exit 1 ;;
     esac
@@ -67,6 +69,15 @@ if [ "$LOCAL_ONLY" -eq 1 ]; then
         echo "ERROR: kosmos-cloud-deploy not found"
         exit 1
     fi
+    exit 0
+fi
+
+# nuhost6 deploy
+if [ -n "$NUHOST_TARGET" ]; then
+    echo "[nuhost] nu packages pull $NUHOST_TARGET $APP"
+    ssh "root@$HOST" "nu packages pull $NUHOST_TARGET $APP && nu restart $NUHOST_TARGET"
+    echo ""
+    echo "=== $APP published (nuhost6) ==="
     exit 0
 fi
 
