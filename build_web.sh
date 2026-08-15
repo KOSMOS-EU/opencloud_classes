@@ -1,11 +1,33 @@
 #!/bin/bash
 set -euo pipefail
+export CI=true
+
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 
-cd "$SCRIPT_DIR/services/web-class-deployer"
-npm install
-npm run build
+BUILD_DIR="${DIST_DIR:-$SCRIPT_DIR/dist}"
+mkdir -p "$BUILD_DIR"
 
-if [ -n "${DIST_DIR:-}" ]; then
-    cp -r dist/* "$DIST_DIR/"
-fi
+APPS="web-class-deployer web-quiz-opener"
+
+for app in $APPS; do
+    APP_DIR="$SCRIPT_DIR/services/$app"
+    if [ ! -d "$APP_DIR" ]; then
+        echo "SKIP: $APP_DIR not found"
+        continue
+    fi
+
+    echo "=== Build: $app ==="
+    (cd "$APP_DIR" && npm install && npm run build)
+
+    OUT_DIR="$APP_DIR/dist"
+    if [ ! -d "$OUT_DIR" ]; then
+        echo "ERROR: $OUT_DIR not found after build"
+        continue
+    fi
+
+    rm -rf "$BUILD_DIR/$app"
+    cp -r "$OUT_DIR" "$BUILD_DIR/$app"
+    echo "  -> $BUILD_DIR/$app/"
+done
+
+echo "=== Build complete ==="
