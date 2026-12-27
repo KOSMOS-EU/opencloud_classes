@@ -17,7 +17,8 @@ for app in $APPS; do
     fi
 
     echo "=== Build: $app ==="
-    (cd "$APP_DIR" && npm install && npm run build)
+    # Immer --mode production: nur dann hängt das extension-sdk den Hash an (js/remoteEntry-<hash>.mjs)
+    (cd "$APP_DIR" && npm install && npx vite build --mode production)
 
     OUT_DIR="$APP_DIR/dist"
     if [ ! -d "$OUT_DIR" ]; then
